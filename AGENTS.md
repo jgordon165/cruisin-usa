@@ -18,3 +18,9 @@ implement the portable interfaces in `src/platform`. Guard any required
 portable divergence in `src/game` with `CRUISN_PORTABLE`.
 Run `cmake --build <build-directory> --target check-game-portable-boundary`
 after changing this boundary.
+
+## Xbox 360 build
+The Xbox 360 host is `src/platform/xbox360` (docs/xbox360.md). Its target is
+32-bit big-endian PowerPC: keep `src/game` and `src/portable` free of
+`__int128`, host-byte-order punning and out-of-range float-to-int casts. After
+changing them, run the big-endian probes (docs/xbox360.md, "Big-endian checks").

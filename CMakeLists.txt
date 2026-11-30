@@ -23,9 +23,12 @@ endif()
 option(CRUSN_TRACE "Enable native trace logging" ON)
 option(C3X_USE_HOST_FLOAT "Use native host floating point for translated C3x float operations" OFF)
 option(CRUSN_ENABLE_ASAN "Enable AddressSanitizer in Debug builds" OFF)
+# OFF: only the core and its probes, without SDL or curl, as the big-endian PowerPC build under qemu uses it
+# (src/platform/xbox360/cmake/ppc-linux-qemu.cmake, docs/xbox360.md).
+option(CRUSN_DESKTOP_APP "Build the SDL application (crusn) and its host tools" ON)
 
 set(CRUSN_ROM_URL "https://archive.org/download/crusnusa/crusnusa.zip" CACHE STRING "ROM download URL (empty disables automatic download)")
-if(NOT EMSCRIPTEN)
+if(NOT EMSCRIPTEN AND CRUSN_DESKTOP_APP)
   find_package(SDL2 CONFIG QUIET)
   if(NOT SDL2_FOUND)
     find_package(PkgConfig REQUIRED)
@@ -44,88 +47,12 @@ if(NOT EMSCRIPTEN)
   endif()
 endif()
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/crusn_sources.cmake)
 set(CRUSN_SOURCES
-
-  src/portable/rom.c
+  ${CRUSN_CORE_SOURCES}
   src/portable/startup.c
   src/portable/startup_ui.c
   src/portable/input.c
-  src/portable/output.c
-  src/portable/machine.c
-  src/portable/memory.c
-  src/portable/romreader.c
-  src/portable/trace.c
-  src/portable/validator.c
-  src/game/attrdrne.c
-  src/game/attracta.c
-  src/game/audits.c
-  src/game/backgrnd.c
-  src/game/bonus.c
-  src/game/bssstart.c
-  src/portable/c3x_float.c
-  src/portable/dcs_board.cpp
-  src/game/chopper.c
-  src/game/cksum.c
-  src/game/cmos.c
-  src/game/cointab.c
-  src/game/colla.c
-  src/game/coin.c
-  src/game/commdrne.c
-  src/game/commq.c
-  src/game/comm.c
-  src/game/comp.c
-  src/game/cornobj.c
-  src/game/cusa.c
-  src/game/date.c
-  src/game/delta.c
-  src/game/diag.c
-  src/game/dirq.c
-  src/game/drones.c
-  src/game/effects.c
-  src/game/error.c
-  src/game/flame.c
-  src/game/font1a.c
-  src/game/font.c
-  src/game/galil.c
-  src/game/heads.c
-  src/game/hottub.c
-  src/game/hpmath.c
-  src/game/hstdp.c
-  src/game/hud.c
-  src/game/infin.c
-  src/game/intro.c
-  src/game/invtab30.c
-  src/game/leg.c
-  src/game/line.c
-  src/game/map.c
-  src/game/math_cusa.c
-  src/game/memtest.c
-  src/game/motion.c
-  src/game/mproc.c
-  src/game/obj.c
-  src/game/objects.c
-  src/game/overlay.c
-  src/game/pall.c
-  src/game/plyr.c
-  src/game/racer.c
-  src/game/rho.c
-  src/game/routs.c
-  src/game/rroad.c
-  src/game/roadblck.c
-  src/game/roadkill.c
-  src/game/setups.c
-  src/game/sigma.c
-  src/game/smoke.c
-  src/game/sndtaba.c
-  src/game/snd.c
-  src/game/texttab.c
-  src/game/text.c
-  src/game/totala.c
-  src/game/tracksel.c
-  src/game/trans.c
-  src/game/util.c
-  src/game/wave.c
-  src/game/wheel.c
   src/platform/sdl_main.c
   src/platform/sdl_audio.c
   src/platform/sdl_video.c
@@ -149,8 +76,8 @@ add_library(adsp2100 STATIC
   lib/adsp2100/adsp2100.cpp
 )
 target_include_directories(adsp2100 PUBLIC lib)
+crusn_adsp2100_byte_order(adsp2100)
 target_compile_definitions(adsp2100 PRIVATE
-  LSB_FIRST
   INLINE=inline
   UINT32=uint32_t
   HAS_ADSP2101=1
@@ -158,6 +85,52 @@ target_compile_definitions(adsp2100 PRIVATE
 )
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(adsp2100 PRIVATE $<$<CONFIG:Debug>:-O2>)
+endif()
+
+# Compile the same translated core for deterministic native/Wasm comparisons.
+if(CRUSN_DESKTOP_APP)
+  set(CRUSN_PROBE_EXCLUDE EXCLUDE_FROM_ALL)
+endif()
+add_executable(game-probe ${CRUSN_PROBE_EXCLUDE} tools/game_probe.c ${CRUSN_CORE_SOURCES})
+target_include_directories(game-probe PRIVATE src src/portable src/game)
+target_compile_definitions(game-probe PRIVATE CRUISN_PORTABLE=1)
+target_link_libraries(game-probe PRIVATE miniz adsp2100)
+if(C3X_USE_HOST_FLOAT)
+  target_compile_definitions(game-probe PRIVATE C3X_USE_HOST_FLOAT=1)
+endif()
+if(EMSCRIPTEN)
+  set_target_properties(game-probe PROPERTIES SUFFIX ".js")
+  target_compile_options(game-probe PRIVATE -fexceptions)
+  target_link_options(game-probe PRIVATE -fexceptions -sENVIRONMENT=node -sNODERAWFS=1
+    -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=134217728 -sSTACK_SIZE=8388608)
+endif()
+
+# ROM-free checks whose output must be the same on every host: CI runs them on the PC and as 32-bit big-endian
+# PowerPC under qemu, the Xbox 360's byte order and word size (docs/xbox360.md, "Big-endian checks").
+add_executable(c3x-probe ${CRUSN_PROBE_EXCLUDE} tools/c3x_probe.c src/portable/c3x_float.c)
+target_include_directories(c3x-probe PRIVATE src/portable)
+add_executable(rom-lane-probe ${CRUSN_PROBE_EXCLUDE} tools/rom_lane_probe.c src/portable/rom.c)
+target_include_directories(rom-lane-probe PRIVATE src src/portable src/game)
+target_link_libraries(rom-lane-probe PRIVATE miniz)
+# The Xbox 360 frontend's controller mapping (src/platform/xbox360/pad_map.c), which needs no xsdk.
+add_executable(x360-pad-test ${CRUSN_PROBE_EXCLUDE} tools/x360_pad_test.c src/platform/xbox360/pad_map.c)
+target_include_directories(x360-pad-test PRIVATE src src/portable src/game)
+if(NOT EMSCRIPTEN)
+  foreach(target c3x-probe rom-lane-probe x360-pad-test)
+    if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+      # Exact rounding is the point: no contraction into fused multiply-adds (PowerPC GCC's default otherwise).
+      target_compile_options(${target} PRIVATE -ffp-contract=off)
+    endif()
+    target_link_libraries(${target} PRIVATE $<$<NOT:$<PLATFORM_ID:Windows>>:m>)
+  endforeach()
+  enable_testing()
+  add_test(NAME c3x-probe COMMAND c3x-probe 200000)
+  add_test(NAME rom-lane-probe COMMAND rom-lane-probe ${CMAKE_CURRENT_BINARY_DIR}/rom-lane-probe.zip)
+  add_test(NAME x360-pad-test COMMAND x360-pad-test)
+endif()
+
+if(NOT CRUSN_DESKTOP_APP)
+  return()
 endif()
 
 add_executable(crusn)
@@ -184,23 +157,6 @@ else()
     src/portable/dcs_board.cpp src/platform/native_download.c)
   target_include_directories(startup-probe PRIVATE src src/portable src/game)
   target_link_libraries(startup-probe PRIVATE miniz adsp2100 CURL::libcurl)
-endif()
-
-# Compile the same translated core for deterministic native/Wasm comparisons.
-set(CRUSN_PROBE_SOURCES ${CRUSN_SOURCES})
-list(FILTER CRUSN_PROBE_SOURCES EXCLUDE REGEX "^src/platform/|^src/portable/(input|startup|startup_ui)\\.c$")
-add_executable(game-probe EXCLUDE_FROM_ALL tools/game_probe.c ${CRUSN_PROBE_SOURCES})
-target_include_directories(game-probe PRIVATE src src/portable src/game)
-target_compile_definitions(game-probe PRIVATE CRUISN_PORTABLE=1)
-target_link_libraries(game-probe PRIVATE miniz adsp2100)
-if(C3X_USE_HOST_FLOAT)
-  target_compile_definitions(game-probe PRIVATE C3X_USE_HOST_FLOAT=1)
-endif()
-if(EMSCRIPTEN)
-  set_target_properties(game-probe PROPERTIES SUFFIX ".js")
-  target_compile_options(game-probe PRIVATE -fexceptions)
-  target_link_options(game-probe PRIVATE -fexceptions -sENVIRONMENT=node -sNODERAWFS=1
-    -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=134217728 -sSTACK_SIZE=8388608)
 endif()
 
 if(APPLE AND CRUSN_MACOS_BUNDLE)

@@ -1,0 +1,157 @@
+name: Xbox 360 build
+# The Xbox 360 port (docs/xbox360.md, "CI"):
+#   big-endian   the core and its ROM-free probes built for the PC and for 32-bit big-endian PowerPC (under qemu):
+#                the same C3x float results, ROM loading and controller mapping on both byte orders
+#   xex          xsdk and its toolchain (cached), then default.xex built and packaged; the package is uploaded as
+#                an artifact. It holds no ROM data, as the desktop packages don't.
+#   rom-parity   only when CRUSN_ROMS_REPO is set (below): the game itself, from your ROM set, on both byte orders,
+#                the same screen hash every second of the attract mode, original and widescreen
+#
+# rom-parity needs, in Settings > Secrets and variables > Actions:
+#   variable CRUSN_ROMS_REPO   a PRIVATE repository with crusnusa.zip (version 4.5) at its root
+#   secret   CRUSN_ROMS_TOKEN  a fine-grained token, Contents: read, on that repository
+on:
+  push:
+    branches: ['**'] # not tags: a release tag runs this through xbox360-release.yml
+    paths: ['src/**', 'lib/**', 'cmake/**', 'CMakeLists.txt', 'tools/c3x_probe.c', 'tools/rom_lane_probe.c',
+            'tools/x360_pad_test.c', 'tools/game_probe.c', 'scripts/setup_xsdk.py', 'scripts/build_xbox360.py',
+            '.github/workflows/xbox360.yml']
+  pull_request:
+    paths: ['src/**', 'lib/**', 'cmake/**', 'CMakeLists.txt', 'tools/c3x_probe.c', 'tools/rom_lane_probe.c',
+            'tools/x360_pad_test.c', 'tools/game_probe.c', 'scripts/setup_xsdk.py', 'scripts/build_xbox360.py',
+            '.github/workflows/xbox360.yml']
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: 'The .xex version, four numbers'
+        type: string
+        required: false
+        default: ''
+permissions:
+  contents: read
+jobs:
+  big-endian:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: The PowerPC cross compiler and qemu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++-powerpc-linux-gnu qemu-user-static
+      - name: Build the core and its probes for the PC and for big-endian PowerPC
+        run: |
+          cmake -S . -B build/le -G Ninja -DCMAKE_BUILD_TYPE=Release -DCRUSN_DESKTOP_APP=OFF -DCRUSN_TRACE=OFF
+          cmake --build build/le
+          cmake -S . -B build/be -G Ninja -DCMAKE_BUILD_TYPE=Release -DCRUSN_DESKTOP_APP=OFF -DCRUSN_TRACE=OFF \
+            -DCMAKE_TOOLCHAIN_FILE=src/platform/xbox360/cmake/ppc-linux-qemu.cmake
+          cmake --build build/be
+      - name: The same results on both byte orders
+        run: |
+          set -e
+          build/le/c3x-probe > c3x-le.txt
+          qemu-ppc-static build/be/c3x-probe > c3x-be.txt
+          build/le/rom-lane-probe "$RUNNER_TEMP/le.zip" > rom-le.txt
+          qemu-ppc-static build/be/rom-lane-probe "$RUNNER_TEMP/be.zip" > rom-be.txt
+          cat c3x-le.txt rom-le.txt
+          diff c3x-le.txt c3x-be.txt
+          diff rom-le.txt rom-be.txt
+      - name: Every ROM-free test on both byte orders
+        run: |
+          ctest --test-dir build/le --output-on-failure
+          # qemu runs each test (CMAKE_CROSSCOMPILING_EMULATOR).
+          ctest --test-dir build/be --output-on-failure
+
+  xex:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      XSDK_TOOLCHAIN: /home/runner/xsdk-gcc
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ninja-build cmake python3 curl xz-utils bzip2 texinfo bison flex \
+            libgmp-dev libmpfr-dev libmpc-dev glslang-tools
+      - name: The xsdk toolchain (cached per xsdk pin; building it takes about an hour)
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/xsdk-gcc
+          key: xsdk-gcc-${{ runner.os }}-${{ hashFiles('scripts/setup_xsdk.py') }}
+      - name: xsdk and its toolchain
+        run: python3 scripts/setup_xsdk.py --jobs 4
+      - name: Version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          v="$INPUT_VERSION"
+          if [ -z "$v" ]; then v="0.0.$((GITHUB_RUN_NUMBER % 65536)).0"; fi
+          echo "xex=$v" >> "$GITHUB_OUTPUT"
+      - name: Build and package default.xex
+        run: python3 scripts/build_xbox360.py --package --version "${{ steps.version.outputs.xex }}" --jobs 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crusn-xbox360
+          path: build/xbox360/package/crusn-*-xbox360.zip
+          if-no-files-found: error
+
+  rom-parity:
+    if: ${{ vars.CRUSN_ROMS_REPO != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ROMS_REPO: ${{ vars.CRUSN_ROMS_REPO }}
+    steps:
+      - name: The ROM repository is private
+        env:
+          GH_TOKEN: ${{ secrets.CRUSN_ROMS_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::CRUSN_ROMS_TOKEN is not set: see the top of this workflow"; exit 1; fi
+          private=$(gh api "repos/$ROMS_REPO" --jq .private)
+          if [ "$private" != true ]; then echo "::error::$ROMS_REPO is not private: keep your ROM set in a private repository"; exit 1; fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Your ROM set
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.CRUSN_ROMS_REPO }}
+          token: ${{ secrets.CRUSN_ROMS_TOKEN }}
+          path: rom-source
+          persist-credentials: false
+      - name: Put it where the game looks (roms/, git-ignored)
+        run: |
+          if [ ! -f rom-source/crusnusa.zip ]; then echo "::error::no crusnusa.zip at the root of $ROMS_REPO"; exit 1; fi
+          mkdir -p roms
+          mv rom-source/crusnusa.zip roms/
+          rm -rf rom-source
+      - name: The PowerPC cross compiler and qemu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++-powerpc-linux-gnu qemu-user-static
+      - name: Build the game probe for the PC and for big-endian PowerPC
+        run: |
+          cmake -S . -B build/le -G Ninja -DCMAKE_BUILD_TYPE=Release -DCRUSN_DESKTOP_APP=OFF -DCRUSN_TRACE=OFF
+          cmake --build build/le --target game-probe
+          cmake -S . -B build/be -G Ninja -DCMAKE_BUILD_TYPE=Release -DCRUSN_DESKTOP_APP=OFF -DCRUSN_TRACE=OFF \
+            -DCMAKE_TOOLCHAIN_FILE=src/platform/xbox360/cmake/ppc-linux-qemu.cmake
+          cmake --build build/be --target game-probe
+      - name: The same screens on both byte orders (a minute of attract mode, original and widescreen)
+        run: |
+          set -e
+          ticks=3420
+          for mode in "" --widescreen; do
+            build/le/game-probe $ticks $mode > le.txt
+            qemu-ppc-static build/be/game-probe $ticks $mode > be.txt
+            echo "== ${mode:-original}: $(wc -l < le.txt) screens"; tail -3 le.txt
+            diff le.txt be.txt
+          done
+      - name: Remove the ROM set
+        if: always()
+        run: rm -rf roms

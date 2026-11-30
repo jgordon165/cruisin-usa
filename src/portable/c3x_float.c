@@ -102,6 +102,19 @@ static float c3x_single_raw_to_float(uint32_t raw) {
     return ldexpf(mantissa, exponent);
 }
 
+/* FIX: the C3x saturates a value outside the integer range to 0x7fffffff or 0x80000000 (and sets V), as MAME's
+   TMS3203x core does. A plain (int) conversion of such a value is undefined in C, and hosts differ: x86 gives
+   0x80000000 either way, PowerPC saturates (tools/c3x_probe.c found it), so the range is checked here. */
+static int c3x_fix_floor(double floored) {
+    if (floored >= 2147483648.0) {
+        return INT32_MAX;
+    }
+    if (floored < -2147483648.0) {
+        return INT32_MIN;
+    }
+    return (int)floored;
+}
+
 #ifdef C3X_USE_HOST_FLOAT
 
 c3x_reg_t c3x_load(uint32_t raw) {
@@ -241,7 +254,7 @@ int c3x_cmp(c3x_reg_t a, c3x_reg_t b) {
 }
 
 int c3x_fix(c3x_reg_t value) {
-    return (int)floorf(value.value);
+    return c3x_fix_floor(floor((double)value.value));
 }
 
 #else
@@ -368,12 +381,17 @@ float c3x_to_float(c3x_reg_t value) {
     return (float)c3x_to_double(value);
 }
 
-static __int128 c3x_extended_mantissa(c3x_reg_t value);
-static c3x_reg_t c3x_from_extended_mantissa(int exponent, __int128 mantissa);
+/* A mantissa with its implied bit, signed. Its magnitude never exceeds 2^32 (c3x_extended_mantissa), a sum of two
+   2^33, and rounding adds 0x80, so 64 bits hold every value exactly: the same results as the 128-bit type this
+   used before, which 32-bit targets such as the Xbox 360's PowerPC don't have (tools/c3x_probe.c checks it). */
+typedef int64_t c3x_wide_t;
+
+static c3x_wide_t c3x_extended_mantissa(c3x_reg_t value);
+static c3x_reg_t c3x_from_extended_mantissa(int exponent, c3x_wide_t mantissa);
 
 c3x_reg_t c3x_rnd(c3x_reg_t value) {
     int exponent;
-    __int128 mantissa;
+    c3x_wide_t mantissa;
 
     exponent = c3x_exponent(value);
     if (exponent == -128) {
@@ -382,32 +400,32 @@ c3x_reg_t c3x_rnd(c3x_reg_t value) {
 
     mantissa = c3x_extended_mantissa(value);
     mantissa += 0x80u;
-    mantissa &= ~((__int128)0xff);
+    mantissa &= ~((c3x_wide_t)0xff);
     return c3x_from_extended_mantissa(exponent, mantissa);
 }
 
-static __int128 c3x_extended_mantissa(c3x_reg_t value) {
+static c3x_wide_t c3x_extended_mantissa(c3x_reg_t value) {
     uint32_t mantissa;
-    __int128 magnitude;
+    c3x_wide_t magnitude;
 
     mantissa = c3x_mantissa(value);
     if (mantissa & 0x80000000u) {
-        return (__int128)(mantissa & 0x7fffffffu) - ((__int128)1 << 32);
+        return (c3x_wide_t)(mantissa & 0x7fffffffu) - ((c3x_wide_t)1 << 32);
     }
-    return ((__int128)1 << 31) + (mantissa & 0x7fffffffu);
+    return ((c3x_wide_t)1 << 31) + (mantissa & 0x7fffffffu);
 }
 
-static c3x_reg_t c3x_from_extended_mantissa(int exponent, __int128 mantissa) {
-    __int128 min_normal;
-    __int128 max_normal;
+static c3x_reg_t c3x_from_extended_mantissa(int exponent, c3x_wide_t mantissa) {
+    c3x_wide_t min_normal;
+    c3x_wide_t max_normal;
     uint32_t fraction;
 
     if (mantissa == 0) {
         return c3x_pack(-128, 0);
     }
 
-    min_normal = (__int128)1 << 31;
-    max_normal = (__int128)1 << 32;
+    min_normal = (c3x_wide_t)1 << 31;
+    max_normal = (c3x_wide_t)1 << 32;
 
     while (mantissa >= max_normal || mantissa <= -max_normal) {
         mantissa >>= 1;
@@ -439,8 +457,8 @@ static c3x_reg_t c3x_add_mantissas(c3x_reg_t a, c3x_reg_t b) {
     int bexp;
     int exp;
     int diff;
-    __int128 aman;
-    __int128 bman;
+    c3x_wide_t aman;
+    c3x_wide_t bman;
 
     aexp = c3x_exponent(a);
     bexp = c3x_exponent(b);
@@ -680,7 +698,7 @@ int c3x_cmp(c3x_reg_t a, c3x_reg_t b) {
 }
 
 int c3x_fix(c3x_reg_t value) {
-    return (int)floor(c3x_to_double(value));
+    return c3x_fix_floor(floor(c3x_to_double(value)));
 }
 
 #endif
