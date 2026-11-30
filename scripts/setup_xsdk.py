@@ -52,8 +52,7 @@ def fetch(url, commit, dest):
     """A shallow checkout of one commit, reused when it is already there."""
     if not (dest / ".git").is_dir():
         run(["git", "clone", "--no-checkout", url, dest])
-    if run(["git", "-C", dest, "rev-parse", "HEAD"], check=False, capture_output=True, text=True).stdout.strip() == commit:
-        return
+    # Always checked out: after a --no-checkout clone HEAD may already be the commit with no files on disk.
     run(["git", "-C", dest, "fetch", "--depth", "1", "origin", commit], check=False)
     run(["git", "-C", dest, "checkout", "--force", "--detach", commit])
 
