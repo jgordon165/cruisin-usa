@@ -1,0 +1,84 @@
+name: Xbox 360 release
+# A release of the Xbox 360 package (docs/xbox360.md, "Releases"): push a tag xbox360-v1.2.3, or run this workflow
+# by hand with a version. It runs the Xbox 360 checks first (xbox360.yml: big-endian, the .xex, and the ROM parity
+# when CRUSN_ROMS_REPO is set), then attaches crusn-<version>-xbox360.zip to a release.
+#
+# The package holds no ROM data, so by default the release is made in this repository, as the desktop packages
+# are. To publish somewhere else instead (a private builds repository, say), set in Settings > Secrets and
+# variables > Actions:
+#   variable CRUSN_RELEASE_REPO   the repository the releases go to
+#   secret   CRUSN_RELEASE_TOKEN  a fine-grained token, Contents: read and write, on it
+on:
+  push:
+    tags: ['xbox360-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, three numbers (1.2.3)'
+        required: true
+        default: '1.0.0'
+permissions:
+  contents: read
+concurrency:
+  group: xbox360-release
+  cancel-in-progress: false
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      xex: ${{ steps.version.outputs.xex }}
+    steps:
+      - name: Version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then v="$INPUT_VERSION"; else v="${REF_NAME#xbox360-v}"; fi
+          if ! printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::the version must be three numbers, as 1.2.3 (got '$v')"; exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "xex=$v.0" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: version
+    uses: ./.github/workflows/xbox360.yml
+    with:
+      version: ${{ needs.version.outputs.xex }}
+    secrets: inherit
+
+  release:
+    needs: [version, checks]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: crusn-xbox360
+          path: dist
+      - name: Publish
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          OTHER_REPO: ${{ vars.CRUSN_RELEASE_REPO }}
+          OTHER_TOKEN: ${{ secrets.CRUSN_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          repo="$GITHUB_REPOSITORY"
+          if [ -n "$OTHER_REPO" ]; then
+            if [ -z "$OTHER_TOKEN" ]; then echo "::error::CRUSN_RELEASE_REPO is set but CRUSN_RELEASE_TOKEN is not"; exit 1; fi
+            repo="$OTHER_REPO"
+            export GH_TOKEN="$OTHER_TOKEN"
+          fi
+          tag="xbox360-v$VERSION"
+          notes="Cruis'n USA for the Xbox 360, $VERSION, from $GITHUB_REPOSITORY@$GITHUB_SHA. Copy the CruisnUSA folder to the console, put your own roms/crusnusa.zip (version 4.5) in it, and start default.xex. See README.txt inside."
+          ls -l dist
+          if gh release view "$tag" --repo "$repo" > /dev/null 2>&1; then
+            gh release upload "$tag" dist/*.zip --repo "$repo" --clobber
+          else
+            gh release create "$tag" dist/*.zip --repo "$repo" --title "Cruis'n USA Xbox 360 $VERSION" --notes "$notes" \
+              $([ "$repo" = "$GITHUB_REPOSITORY" ] && echo --target "$GITHUB_SHA")
+          fi

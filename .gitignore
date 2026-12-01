@@ -13,3 +13,5 @@ build-miniz-verify/
 
 build-web/
 build-web-native/
+extern/
+__pycache__/

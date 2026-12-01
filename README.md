@@ -181,6 +181,22 @@ supported; touch controls and gamepads are not implemented yet.
 
 See [web port details](docs/web-port.md) for architecture and verification.
 
+## Xbox 360 build
+
+A `default.xex` for homebrew-enabled consoles, built with
+[xsdk](https://github.com/xenosworks/xsdk) from the same translated game, with
+`src/platform/xbox360` as its host. It holds no ROM data: put your own
+`roms/crusnusa.zip` beside it.
+
+```sh
+python3 scripts/setup_xsdk.py              # once: xsdk and its toolchain (~1 hour)
+python3 scripts/build_xbox360.py --package
+```
+
+CI builds and checks it on every push (`.github/workflows/xbox360.yml`,
+including the core on big-endian PowerPC under qemu), and a tag
+`xbox360-v1.2.3` makes a release. See [Xbox 360 port](docs/xbox360.md).
+
 ## Contributing
 
 Correctness takes priority over cleanup. Keep translations close to the
