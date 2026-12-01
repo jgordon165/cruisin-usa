@@ -1772,19 +1772,14 @@ void adsp2105_set_irq_line(int irqline, int state)
 
 void adsp2105_load_boot_data(const uint8_t *srcdata, uint32_t *dstdata)
 {
-	/* see how many words we need to copy */
-#ifdef LSB_FIRST
+	/* srcdata is the boot ROM as a byte stream, in its own order on every host (src/portable/dcs_board.cpp
+	   hands it the ROM's bytes), so it is read the same way whatever LSB_FIRST says. MAME's big-endian variant
+	   was for a ROM region kept in the host's byte order, and on a big-endian host (the Xbox 360) it booted a
+	   scrambled program: no sound. tools/dcs_boot_probe.cpp checks both byte orders. */
 	uint32_t size = 8 * (srcdata[3] + 1), i;
-#else
-	UINT32 size = 8 * (srcdata[2] + 1), i;
-#endif
 	for (i = 0; i < size; i++)
 	{
-#ifdef LSB_FIRST
 		uint32_t opcode = (srcdata[i*4+0] << 16) | (srcdata[i*4+1] << 8) | srcdata[i*4+2];
-#else
-		UINT32 opcode = (srcdata[i*4+1] << 16) | (srcdata[i*4+0] << 8) | srcdata[i*4+3];
-#endif
 		ADSP2100_WRPGM(&dstdata[i], opcode);
 	}
 }
