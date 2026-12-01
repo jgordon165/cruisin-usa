@@ -4,8 +4,9 @@ name: Xbox 360 build
 #                the same C3x float results, ROM loading and controller mapping on both byte orders
 #   xex          xsdk and its toolchain (cached), then default.xex built and packaged; the package is uploaded as
 #                an artifact. It holds no ROM data, as the desktop packages don't.
-#   rom-parity   only when CRUSN_ROMS_REPO is set (below): the game itself, from your ROM set, on both byte orders,
-#                the same screen hash every second of the attract mode, original and widescreen
+#   rom-parity   only when CRUSN_ROMS_REPO is set (below): the game itself, from your ROM set, on both byte orders:
+#                the same screen hash every second of the attract mode (original and widescreen), and the same
+#                DCS sound board output
 #
 # rom-parity needs, in Settings > Secrets and variables > Actions:
 #   variable CRUSN_ROMS_REPO   a PRIVATE repository with crusnusa.zip (version 4.5) at its root
@@ -14,11 +15,11 @@ on:
   push:
     branches: ['**'] # not tags: a release tag runs this through xbox360-release.yml
     paths: ['src/**', 'lib/**', 'cmake/**', 'CMakeLists.txt', 'tools/c3x_probe.c', 'tools/rom_lane_probe.c',
-            'tools/x360_pad_test.c', 'tools/game_probe.c', 'scripts/setup_xsdk.py', 'scripts/build_xbox360.py',
+            'tools/x360_pad_test.c', 'tools/game_probe.c', 'tools/dcs_*', 'scripts/setup_xsdk.py', 'scripts/build_xbox360.py',
             '.github/workflows/xbox360.yml']
   pull_request:
     paths: ['src/**', 'lib/**', 'cmake/**', 'CMakeLists.txt', 'tools/c3x_probe.c', 'tools/rom_lane_probe.c',
-            'tools/x360_pad_test.c', 'tools/game_probe.c', 'scripts/setup_xsdk.py', 'scripts/build_xbox360.py',
+            'tools/x360_pad_test.c', 'tools/game_probe.c', 'tools/dcs_*', 'scripts/setup_xsdk.py', 'scripts/build_xbox360.py',
             '.github/workflows/xbox360.yml']
   workflow_dispatch:
   workflow_call:
@@ -55,9 +56,12 @@ jobs:
           qemu-ppc-static build/be/c3x-probe > c3x-be.txt
           build/le/rom-lane-probe "$RUNNER_TEMP/le.zip" > rom-le.txt
           qemu-ppc-static build/be/rom-lane-probe "$RUNNER_TEMP/be.zip" > rom-be.txt
-          cat c3x-le.txt rom-le.txt
+          build/le/dcs-boot-probe > dcs-le.txt
+          qemu-ppc-static build/be/dcs-boot-probe > dcs-be.txt
+          cat c3x-le.txt rom-le.txt dcs-le.txt
           diff c3x-le.txt c3x-be.txt
           diff rom-le.txt rom-be.txt
+          diff dcs-le.txt dcs-be.txt
       - name: Every ROM-free test on both byte orders
         run: |
           ctest --test-dir build/le --output-on-failure
@@ -138,10 +142,17 @@ jobs:
       - name: Build the game probe for the PC and for big-endian PowerPC
         run: |
           cmake -S . -B build/le -G Ninja -DCMAKE_BUILD_TYPE=Release -DCRUSN_DESKTOP_APP=OFF -DCRUSN_TRACE=OFF
-          cmake --build build/le --target game-probe
+          cmake --build build/le --target game-probe dcs-probe
           cmake -S . -B build/be -G Ninja -DCMAKE_BUILD_TYPE=Release -DCRUSN_DESKTOP_APP=OFF -DCRUSN_TRACE=OFF \
             -DCMAKE_TOOLCHAIN_FILE=src/platform/xbox360/cmake/ppc-linux-qemu.cmake
-          cmake --build build/be --target game-probe
+          cmake --build build/be --target game-probe dcs-probe
+      - name: The same sound on both byte orders (the DCS board, six seconds)
+        run: |
+          set -e
+          build/le/dcs-probe roms/crusnusa.zip 6 > dcs-le.txt
+          qemu-ppc-static build/be/dcs-probe roms/crusnusa.zip 6 > dcs-be.txt
+          tail -4 dcs-le.txt
+          diff dcs-le.txt dcs-be.txt
       - name: The same screens on both byte orders (a minute of attract mode, original and widescreen)
         run: |
           set -e
