@@ -18,6 +18,7 @@ set(CRUSN_CORE_SOURCES
   src/game/bssstart.c
   src/portable/c3x_float.c
   src/portable/dcs_board.cpp
+  src/portable/display_list.c
   src/game/chopper.c
   src/game/cksum.c
   src/game/cmos.c

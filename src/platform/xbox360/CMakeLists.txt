@@ -50,8 +50,8 @@ crusn_adsp2100_byte_order(x360_adsp2100) # MSB_FIRST here
 target_compile_definitions(x360_adsp2100 PRIVATE INLINE=inline UINT32=uint32_t HAS_ADSP2101=1 HAS_ADSP2105=1)
 target_compile_options(x360_adsp2100 PRIVATE -w)
 
-set(FRONTEND_SOURCES main.c video_xenos.c audio_xenos.c input_xenos.c pad_map.c)
-set(FRONTEND_SHADERS shaders/blit.vert shaders/blit.frag)
+set(FRONTEND_SOURCES main.c video_xenos.c gpu_quads.c audio_xenos.c input_xenos.c pad_map.c)
+set(FRONTEND_SHADERS shaders/blit.vert shaders/blit.frag shaders/overlay.frag shaders/quad.vert shaders/quad.frag)
 
 # "default": the .xex the dashboard and Aurora start from a folder.
 add_executable(default ${CRUSN_CORE_SOURCES} ${FRONTEND_SOURCES})

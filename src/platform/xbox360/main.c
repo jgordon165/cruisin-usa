@@ -12,10 +12,12 @@
  *   dashboard.txt       optional: the .xex SAVE AND QUIT starts; without it, the default dashboard
  *   default.log         the log (xsdk_log_write, stdout and stderr) */
 #include "x360.h"
+#include "gpu_quads.h"
 #include "video_xenos.h"
 
 #include "../../portable/audio.h"
 #include "../../portable/dcs_board.h"
+#include "../../portable/display_list.h"
 #include "../../portable/input.h"
 #include "../../portable/machine.h"
 #include "../../portable/rom.h"
@@ -58,7 +60,7 @@ static const char* const CMOS_PATH = "save/cmos.bin";
 
 static x360_settings g_settings = {
     .muted = 0, .volume = 100, .sharp = 0, .aspect = 0, .widescreen = 0, .free_play = 1,
-    .steer_smooth = 1, .steer_invert = 0, .deadzone = 15, .skip_boot = 1,
+    .steer_smooth = 1, .steer_invert = 0, .deadzone = 15, .skip_boot = 1, .software = 0,
 };
 
 static struct {
@@ -162,6 +164,7 @@ static void load_settings(void) {
     g_settings.steer_smooth = g_settings.steer_smooth != 0;
     g_settings.steer_invert = g_settings.steer_invert != 0;
     g_settings.skip_boot = g_settings.skip_boot != 0;
+    g_settings.software = g_settings.software != 0;
 }
 
 static void save_settings(void) {
@@ -236,13 +239,62 @@ static float screen_aspect(void) {
     return 4.0f / 3.0f; /* the arcade's monitor */
 }
 
+static u32 colorram_argb(u32 value) {
+    u32 rgb555;
+    if ((value & 0xFFFF0000u) != 0u) {
+        return value | 0xFF000000u; /* a direct colour, as the decoder shows it */
+    }
+    if ((value & 0xFFFFu) >= g.machine.colorram_word_count) {
+        return 0xFF000000u;
+    }
+    rgb555 = g.machine.colorram_words[value & 0xFFFFu] & 0x7FFFu;
+    return 0xFF000000u | (((rgb555 >> 10) & 0x1Fu) << 19 | ((rgb555 >> 12) & 0x7u) << 16) |
+        (((rgb555 >> 5) & 0x1Fu) << 11 | ((rgb555 >> 7) & 0x7u) << 8) | ((rgb555 & 0x1Fu) << 3 | (rgb555 >> 2 & 0x7u));
+}
+
+/* The pixels the game wrote outside quads, over the GPU's frame: alpha 0 where it wrote none. */
+static void draw_overlay(const crusn_dl_page* page) {
+    const int width = crusn_render_width(&g.machine);
+    const size_t pixels = (size_t)width * CRUSN_SCREEN_HEIGHT;
+    for (size_t i = 0; i < pixels; ++i) {
+        g.pixels[i] = page->overlay_written[i] ? colorram_argb(page->overlay[i]) : 0u;
+    }
+    x360_video_overlay(g.pixels, (uint32_t)width, CRUSN_SCREEN_HEIGHT, (uint32_t)width, screen_aspect());
+}
+
 static void draw_game_screen(void) {
     const int width = crusn_render_width(&g.machine);
     const uint64_t start = now_us();
-    crusn_machine_decode_screen_argb8888(&g.machine, g.pixels, (size_t)width * sizeof(u32));
-    x360_video_screen(g.pixels, (uint32_t)width, CRUSN_SCREEN_HEIGHT, (uint32_t)width, !g_settings.sharp,
-        screen_aspect());
+    if (crusn_display_list_active()) {
+        const crusn_dl_page* page = crusn_display_list_page(g.machine.display_page_index);
+        x360_gpu_draw(&g.machine, page, g.display_width, g.display_height, screen_aspect());
+        if (page->overlay_pixels) {
+            draw_overlay(page);
+        }
+    } else {
+        crusn_machine_decode_screen_argb8888(&g.machine, g.pixels, (size_t)width * sizeof(u32));
+        x360_video_screen(g.pixels, (uint32_t)width, CRUSN_SCREEN_HEIGHT, (uint32_t)width, !g_settings.sharp,
+            screen_aspect());
+    }
     g_perf.decode_us += now_us() - start;
+}
+
+/* The GPU renderer on (the display list, gpu_quads.c) or the CPU's; back to the CPU's if the GPU's can't open. */
+static void apply_renderer(void) {
+    if (!g_settings.software && (x360_gpu_is_open() || x360_gpu_open())) {
+        if (!crusn_display_list_active()) {
+            if (crusn_display_list_enable(1, crusn_render_width(&g.machine)) != 0) {
+                snprintf(g.status, sizeof g.status, "The GPU renderer is out of memory: using the CPU's.");
+                return;
+            }
+            x360_gpu_reset_textures();
+        }
+        return;
+    }
+    if (!g_settings.software) {
+        snprintf(g.status, sizeof g.status, "The GPU renderer could not start (see the log): using the CPU's.");
+    }
+    crusn_display_list_enable(0, 0);
 }
 
 /* After each MAINLOOP, as on the desktop: the game's frame goes to the display. Waiting for a front buffer here
@@ -274,7 +326,7 @@ int crusn_measure_attract_end(void) {
 
 /* --- The menu (Back + Start) -------------------------------------------------------------------------------- */
 
-enum { ITEM_RESUME, ITEM_SOUND, ITEM_VOLUME, ITEM_PICTURE, ITEM_ASPECT, ITEM_WIDESCREEN, ITEM_FREE_PLAY,
+enum { ITEM_RESUME, ITEM_RENDERER, ITEM_SOUND, ITEM_VOLUME, ITEM_PICTURE, ITEM_ASPECT, ITEM_WIDESCREEN, ITEM_FREE_PLAY,
        ITEM_STEERING, ITEM_INVERT, ITEM_DEADZONE, ITEM_BOOT, ITEM_QUIT, ITEM_COUNT };
 
 static void apply_settings(void) {
@@ -283,6 +335,10 @@ static void apply_settings(void) {
 
 static void menu_change(int item, int direction) {
     switch (item) {
+    case ITEM_RENDERER:
+        g_settings.software ^= 1;
+        apply_renderer();
+        break;
     case ITEM_SOUND: g_settings.muted ^= 1; break;
     case ITEM_VOLUME: {
         int volume = g_settings.volume + direction * 10;
@@ -313,9 +369,11 @@ static void draw_menu(int selection) {
     char lines[ITEM_COUNT][64];
     const int left = 330;
     snprintf(lines[ITEM_RESUME], 64, "RESUME");
+    snprintf(lines[ITEM_RENDERER], 64, "RENDERER: %s", crusn_display_list_active() ? "GPU (720P)" : "CPU (512X400)");
     snprintf(lines[ITEM_SOUND], 64, "SOUND: %s", g_settings.muted ? "OFF" : "ON");
     snprintf(lines[ITEM_VOLUME], 64, "VOLUME: %d%%", g_settings.volume);
-    snprintf(lines[ITEM_PICTURE], 64, "PICTURE: %s", g_settings.sharp ? "SHARP" : "SMOOTH");
+    snprintf(lines[ITEM_PICTURE], 64, "PICTURE: %s%s", g_settings.sharp ? "SHARP" : "SMOOTH",
+        crusn_display_list_active() ? " (CPU RENDERER)" : "");
     snprintf(lines[ITEM_ASPECT], 64, "SHAPE: %s", g_settings.aspect ? "SQUARE PIXELS" : "ARCADE 4:3");
     snprintf(lines[ITEM_WIDESCREEN], 64, "WIDESCREEN: %s%s", g_settings.widescreen ? "ON" : "OFF",
         g_settings.widescreen != g.widescreen ? " (NEXT START)" : "");
@@ -330,7 +388,7 @@ static void draw_menu(int selection) {
     x360_video_text(left, 112, 1, GREY, "Xbox 360 " CRUSN_X360_VERSION);
     for (int i = 0; i < ITEM_COUNT; ++i) {
         char line[72];
-        snprintf(line, sizeof line, "%s%s", i == selection ? "> " : "  ", lines[i]);
+        snprintf(line, sizeof line, "%s%.63s", i == selection ? "> " : "  ", lines[i]);
         x360_video_text(left, 146 + i * 30, 2, i == selection ? GOLD : WHITE, line);
     }
     x360_video_text(left, 626, 1, WHITE, g.status);
@@ -427,7 +485,7 @@ static int start_game(void) {
     sound_roms = dcs_board_validate_roms(PORTABLE_ROM_PATH, error, sizeof error) == 0;
     if (!sound_roms) {
         xsdk_log_write("start: no sound: %s", error);
-        snprintf(g.status, sizeof g.status, "No sound: %s", error);
+        snprintf(g.status, sizeof g.status, "No sound: %.140s", error);
     }
 
     g.widescreen = g_settings.widescreen;
@@ -453,13 +511,14 @@ static int start_game(void) {
         if (!g.audio) snprintf(g.status, sizeof g.status, "No sound: the audio could not be started (see the log).");
     }
     apply_settings();
+    apply_renderer();
 
     _c_int00();
     ADJUSTMENT_WRITE(ADJ_FREE_PLAY, g_settings.free_play);
     x360_input_reset();
     x360_input_set_paused(0);
-    xsdk_log_write("start: running, %s, %dx%d", g.widescreen ? "widescreen" : "original",
-        crusn_render_width(&g.machine), CRUSN_SCREEN_HEIGHT);
+    xsdk_log_write("start: running, %s, %dx%d, %s renderer", g.widescreen ? "widescreen" : "original",
+        crusn_render_width(&g.machine), CRUSN_SCREEN_HEIGHT, crusn_display_list_active() ? "GPU" : "CPU");
     return 0;
 }
 
@@ -469,11 +528,23 @@ static void log_perf(uint64_t now) {
     const double seconds = (double)(now - g_perf.since_us) / 1e6;
     const double frames = g_perf.frames ? (double)g_perf.frames : 1.0;
     xsdk_log_write("perf: %.1f game frames/s, %.1f shown/s, %.1f ticks/s (%llu dropped); ms per game frame: "
-                   "MAINLOOP %.2f, INT0 %.2f, decode+upload %.2f, display wait %.2f; silent audio frames %u",
+                   "MAINLOOP %.2f, INT0 %.2f, screen %.2f, display wait %.2f; silent audio frames %u",
         (double)g_perf.frames / seconds, (double)g_perf.presents / seconds, (double)g_perf.ticks / seconds,
         (unsigned long long)g_perf.dropped_ticks, (double)g_perf.mainloop_us / 1000.0 / frames,
         (double)g_perf.int0_us / 1000.0 / frames, (double)g_perf.decode_us / 1000.0 / frames,
         (double)g_perf.present_us / 1000.0 / frames, (unsigned)x360_audio_silent_frames());
+    if (crusn_display_list_active()) {
+        x360_gpu_stats gpu;
+        uint32_t listed, dropped, overlay;
+        x360_gpu_take_stats(&gpu);
+        crusn_display_list_take_stats(&listed, &dropped, &overlay);
+        xsdk_log_write("gpu: %.0f quads a shown frame, %.2f ms CPU each; %u quads listed, %u dropped; %u overlay "
+                       "pixels; %u texel rows copied (%u found by the check); %u palette uploads",
+            gpu.frames ? (double)gpu.quads / gpu.frames : 0.0,
+            gpu.frames ? (double)gpu.build_us / 1000.0 / gpu.frames : 0.0, (unsigned)listed, (unsigned)dropped,
+            (unsigned)overlay, (unsigned)gpu.texel_rows, (unsigned)gpu.check_differences,
+            (unsigned)gpu.palette_uploads);
+    }
     memset(&g_perf, 0, sizeof g_perf);
     g_perf.since_us = now;
 }
@@ -572,6 +643,7 @@ int main(void) {
     if (g.audio) {
         portable_audio_shutdown();
     }
+    x360_gpu_close();
     x360_video_close();
     /* No machine shutdown: the title ends here, and the kernel takes its memory back. */
     if (read_dashboard(dashboard, sizeof dashboard)) {

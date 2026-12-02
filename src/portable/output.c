@@ -1,4 +1,5 @@
 #include "output.h"
+#include "display_list.h"
 #include "machine.h"
 #include "vunit.h"
 
@@ -397,6 +398,19 @@ int port_output_fpga(
     int dither;
     crusn_fpga_vertex vertices[4];
     u32* write_page_words;
+
+    if (crusn_display_list_active()) {
+        /* The host draws the frame from the list (display_list.h). */
+        const crusn_dl_quad quad = {
+            { x1, x2, x3, x4 }, { y1, y2, y3, y4 },
+            { (uint8_t)uv0, (uint8_t)uv1, (uint8_t)uv2, (uint8_t)uv3 },
+            { (uint8_t)(uv0 >> 8), (uint8_t)(uv1 >> 8), (uint8_t)(uv2 >> 8), (uint8_t)(uv3 >> 8) },
+            texture_base, palette_base, control,
+        };
+        crusn_display_list_quad(g_crusn_machine->write_page_index, &quad);
+        g_crusn_debug_output_quads += 1;
+        return 0;
+    }
 
     textured = (control & TM) != 0;
     zero_suppress = (control & ZS) != 0;

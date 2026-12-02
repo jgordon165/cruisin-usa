@@ -17,6 +17,8 @@ bool x360_video_begin(void);
    pixels). */
 void x360_video_screen(const uint32_t* pixels, uint32_t width, uint32_t height, uint32_t stride, bool smooth,
     float aspect);
+/* The same, sharp, over what is drawn already: pixels with alpha 0 are left alone (the GPU renderer's overlay). */
+void x360_video_overlay(const uint32_t* pixels, uint32_t width, uint32_t height, uint32_t stride, float aspect);
 void x360_video_text(int32_t x, int32_t y, uint32_t scale, uint32_t argb, const char* utf8);
 /* Ends the frame: shows it at the next vblank; the next frame starts on clear_argb. */
 void x360_video_end(uint32_t clear_argb);
