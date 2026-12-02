@@ -1291,8 +1291,8 @@ int _obj_coll(OBJ* obj /*AR2*/, VECTOR* point /*R2*/) {
     rom = (const OROMDATA*)obj->romdata;
     matrix = (c3x_f32_t*)&obj->omatrix;
     vertices = (const ROM_VERTEX*)((const u32*)rom + 2);
-    vertex_count = (int)rom->vertex_count + 1;
-    polygon_count = (int)rom->polygon_count + 1;
+    vertex_count = OROMDATA_VERTEX_COUNT(rom) + 1;
+    polygon_count = OROMDATA_POLYGON_COUNT(rom) + 1;
     polygons = (const ROM_POLYGON*)(vertices + vertex_count);
     hit_vertex1 = NULL;
     hit_vertex2 = NULL;
@@ -1593,7 +1593,7 @@ void _makbox(OBJ* obj /*AR4*/) {
     // asm 0000218F: 	SUBI	1,RC
     rom = (const OROMDATA*)obj->romdata;
     vertices = (const ROM_VERTEX*)((const u32*)rom + 2);
-    vertex_count = (int)rom->vertex_count + 1;
+    vertex_count = OROMDATA_VERTEX_COUNT(rom) + 1;
     // asm 00002190: 	LDI	*AR0++,R3		;GET Y:X
     // asm 00002191: 	LDI	R3,R4
     // asm 00002192: 	LS	16,R3

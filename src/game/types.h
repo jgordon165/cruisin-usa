@@ -206,9 +206,14 @@ typedef struct ROM_VERTEX {
  */
 typedef struct OROMDATA {
     u32 radius;
-    u16 vertex_count;
-    u16 polygon_count;
+    /* vertex_count - 1 in bits 0-15, polygon_count - 1 in bits 16-31: one 32-bit ROM word, so read with
+       OROMDATA_VERTEX_COUNT / OROMDATA_POLYGON_COUNT. Two u16 fields read the halves in host byte order, swapped on
+       a big-endian host: on the Xbox 360 collision took the wrong polygons and the cars floated off the road. */
+    u32 counts;
 } OROMDATA;
+
+#define OROMDATA_VERTEX_COUNT(rom) ((int)((rom)->counts & 0xFFFFu))
+#define OROMDATA_POLYGON_COUNT(rom) ((int)(((rom)->counts >> 16) & 0xFFFFu))
 
 typedef struct ROM_POLYGON {
     u32 palnum_and_cntl;
