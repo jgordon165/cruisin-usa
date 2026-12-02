@@ -20,6 +20,7 @@ typedef struct x360_settings {
     uint8_t steer_invert;
     uint8_t deadzone;       /* percent of the stick's travel */
     uint8_t skip_boot;      /* skip the boot screens, as the desktop's default */
+    uint8_t software;       /* 0 the GPU renderer (gpu_quads.c), 1 the CPU's (src/portable/output.c) */
 } x360_settings;
 
 const x360_settings* x360_settings_get(void);

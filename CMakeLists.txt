@@ -115,6 +115,11 @@ target_link_libraries(rom-lane-probe PRIVATE miniz)
 # The Xbox 360 frontend's controller mapping (src/platform/xbox360/pad_map.c), which needs no xsdk.
 add_executable(x360-pad-test ${CRUSN_PROBE_EXCLUDE} tools/x360_pad_test.c src/platform/xbox360/pad_map.c)
 target_include_directories(x360-pad-test PRIVATE src src/portable src/game)
+# The Xbox 360's quad shader (its C twin) against the CPU rasterizer, through the display list: no ROM, no GPU.
+add_executable(gpu-quad-test ${CRUSN_PROBE_EXCLUDE} tools/gpu_quad_test.c ${CRUSN_CORE_SOURCES} tools/probe_host_stubs.c)
+target_include_directories(gpu-quad-test PRIVATE src src/portable src/game lib)
+target_compile_definitions(gpu-quad-test PRIVATE CRUISN_PORTABLE=1)
+target_link_libraries(gpu-quad-test PRIVATE miniz adsp2100)
 # The ADSP-2105's boot loader on a synthetic image (no ROM), and the whole DCS board from your ROM set.
 add_executable(dcs-boot-probe ${CRUSN_PROBE_EXCLUDE} tools/dcs_boot_probe.cpp)
 target_link_libraries(dcs-boot-probe PRIVATE adsp2100)
@@ -123,7 +128,7 @@ add_executable(dcs-probe ${CRUSN_PROBE_EXCLUDE} tools/dcs_probe.c src/portable/d
 target_include_directories(dcs-probe PRIVATE src/portable lib)
 target_link_libraries(dcs-probe PRIVATE adsp2100 miniz)
 if(NOT EMSCRIPTEN)
-  foreach(target c3x-probe rom-lane-probe x360-pad-test)
+  foreach(target c3x-probe rom-lane-probe x360-pad-test gpu-quad-test)
     if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
       # Exact rounding is the point: no contraction into fused multiply-adds (PowerPC GCC's default otherwise).
       target_compile_options(${target} PRIVATE -ffp-contract=off)
@@ -135,6 +140,7 @@ if(NOT EMSCRIPTEN)
   add_test(NAME rom-lane-probe COMMAND rom-lane-probe ${CMAKE_CURRENT_BINARY_DIR}/rom-lane-probe.zip)
   add_test(NAME x360-pad-test COMMAND x360-pad-test)
   add_test(NAME dcs-boot-probe COMMAND dcs-boot-probe)
+  add_test(NAME gpu-quad-test COMMAND gpu-quad-test 150)
 endif()
 
 if(NOT CRUSN_DESKTOP_APP)

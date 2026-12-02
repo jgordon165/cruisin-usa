@@ -338,7 +338,9 @@ void SCRNFIL(void) {
 void SCREEN_FILL(word_addr_t start_addr, u32 color, u32 count_minus_one) {
     word_addr_t addr = start_addr;
 #ifdef CRUISN_PORTABLE
-    crusn_machine_extend_screen_fill(g_crusn_machine, start_addr, color, count_minus_one);
+    if (crusn_machine_extend_screen_fill(g_crusn_machine, start_addr, color, count_minus_one)) {
+        return;
+    }
 #endif
 
     // asm 00008EC0: 	PUSH	R0

@@ -16,10 +16,60 @@ under qemu, save handling and dashboard exit.
 | Piece | File | What it does |
 | --- | --- | --- |
 | Main loop and menu | `main.c` | ROM check, the 57 Hz interrupt clock driving `INT0`/`MAINLOOP` as `sdl_main.c` does, CMOS saves, the menu, the log |
-| Display | `video_xenos.c`, `shaders/blit.*` | the decoded 512x400 (or 712x400) screen as one textured quad on 720p, 4:3 or square pixels; text through `xsdk_text` |
+| GPU renderer | `gpu_quads.c`, `shaders/quad.*`, `quad_model.h` | the frame's quads drawn by Xenos at 720p from the display list (below) |
+| Display | `video_xenos.c`, `shaders/blit.*`, `shaders/overlay.frag` | the CPU renderer's 512x400 (or 712x400) screen as one textured quad, 4:3 or square pixels; the GPU renderer's overlay; text through `xsdk_text` |
 | Sound | `audio_xenos.c` | the DCS board (ADSP-2105) on its own core, 31,250 Hz stepped to 48 kHz, as `sdl_audio.c` |
 | Controls | `pad_map.c`, `input_xenos.c` | controller 1 (`XamInputGetState`) to the cabinet's switches, wheel and pedals (`src/portable/input.h`) |
 | Build | `CMakeLists.txt`, `../../../scripts/setup_xsdk.py`, `../../../scripts/build_xbox360.py` | |
+
+## The GPU renderer
+
+The board's polygon chip fills screen-space quads: four corners, a texel per
+corner in a 256x256 page of 8-bit texels in wave RAM, a palette base, and
+flags (texture mapping, zero suppress, non-zero replacement, dither). The
+desktop fills them on the CPU (`src/portable/output.c`) into a 512x400 page
+of colour RAM indices. On the Xbox 360, by default, Xenos fills them at 720p:
+
+- **The display list** (`src/portable/display_list.h`). With it on,
+  `port_output_fpga` records each quad for the write page instead of filling
+  it; the game's full-page fill (its clear, at each page flip) starts the
+  page's list again, without writing the 262,144 words; any other screen
+  write (the test screens' text) goes into an overlay. Off, nothing changes:
+  the desktop and web builds never turn it on.
+- **Textures.** Wave RAM's 4M texels are one 2048x2048 R8 texture. `DECOMPRESS`
+  (`src/game/comp.c`) reports the words it writes and those rows are copied;
+  a rolling check compares 32 rows a frame with what the GPU has, so anything
+  else that writes wave RAM is caught within 64 frames. Colour RAM is a
+  256x128 texture, converted when it changes.
+- **The shader** (`shaders/quad.frag`). The V-Unit doesn't split a quad into
+  triangles: each row's span runs between the quad's left and right edges,
+  texel coordinates interpolated along the edges, then across the span. The
+  GPU draws two triangles for coverage only; each pixel works out its span
+  from all four corners (every vertex carries the whole quad), then the
+  texel, zero suppress, replacement, dither (in the board's pixel grid) and
+  the palette. So the picture is the board's, at the display's resolution.
+- **The board's edges.** The board fills a quad's right and bottom edges too
+  (`crusn_make_vertices_inclusive`): quads that abut overlap by a row or a
+  column, and which one wins is part of the picture (the title screens are
+  built that way). The GPU's quad is drawn so it covers the same pixels at
+  any resolution: each horizontal or vertical edge half a pixel out (every
+  pixel centre on it is in), slanted edges where they are (the board's
+  staircase averages out on them). The span takes the board's corners,
+  nudged as `output.c` nudges them.
+- **Checked without a console.** `quad_model.h` is the shader in C, step for
+  step. `tools/gpu_quad_test.c` draws random quads (every flag combination,
+  slivers, quads past the screen) with it and with `output.c`, through the
+  display list: 99.9% of 15 million pixels get the same colour index, the
+  same on both byte orders. With the ROM set, `game-probe --page-at` draws
+  real frames both ways at the board's resolution: title screens 100% the
+  same; race frames 98.4 to 98.9%, and of the rest 96% are within a pixel of
+  where two quads meet on a slant (the board's staircase against the GPU's
+  line) and most of the others texel rounding. Turning the list on changes
+  nothing in the game: the cars' positions and speeds are bit for bit the
+  same. The shaders are compiled by xost in every build.
+
+The menu's RENDERER switches between the GPU's (720p) and the CPU's
+(512x400, through the PICTURE filter) while the game runs.
 
 ## Portability fixes in the shared code
 
@@ -28,6 +78,13 @@ are little-endian, and the PC 64-bit. The core already keeps the board's
 memory as 32-bit words and builds them from the ROM's byte lanes by shifts, so
 it needed little:
 
+- `OROMDATA` (a model's header in ROM) declared its counts word as two `u16`
+  fields; it is `vertex_count - 1` in the low half and `polygon_count - 1`
+  in the high half, so on a big-endian host the two swapped. Collision then
+  read the road's polygons from the wrong place and the cars floated. One
+  `u32` now, read with shifts (`OROMDATA_VERTEX_COUNT`, `_POLYGON_COUNT`),
+  as `dirq.c` already read it. No other struct in `src/game` lays sub-word
+  fields over ROM or RAM words.
 - `src/portable/c3x_float.c` used `__int128`, which 32-bit PowerPC doesn't
   have. Its values never exceed 2^33, so it is `int64_t` now: the same
   results (`tools/c3x_probe.c`, every operation, before and after).
@@ -37,13 +94,19 @@ it needed little:
   does), so it does that explicitly now, on every host. This changes the
   desktop's result only for values out of range.
 - The adsp2100 interpreter (DCS) was built `LSB_FIRST` whatever the target;
-  `cmake/crusn_sources.cmake` picks `MSB_FIRST` on big-endian targets.
+  `cmake/crusn_sources.cmake` picks `MSB_FIRST` on big-endian targets. Its
+  boot loader then read the sound CPU's program with MAME's big-endian byte
+  positions, meant for a ROM region in host order, not the byte stream
+  `dcs_board.cpp` passes: the first console builds had no sound. It reads the
+  stream the same way on every host now (`tools/dcs_boot_probe.cpp`).
 
 ## Big-endian checks
 
 `tools/c3x_probe.c` (every C3x float operation over two million operand
-pairs), `tools/rom_lane_probe.c` (the ROM loader on a synthetic 4.5 set) and
-`tools/x360_pad_test.c` (the controller mapping) need no ROM and print or
+pairs), `tools/rom_lane_probe.c` (the ROM loader on a synthetic 4.5 set),
+`tools/dcs_boot_probe.cpp` (the sound CPU's boot loader),
+`tools/gpu_quad_test.c` (the GPU renderer's shader model against the CPU's)
+and `tools/x360_pad_test.c` (the controller mapping) need no ROM and print or
 check the same results on every host. Build them for the PC and for 32-bit
 big-endian PowerPC Linux, the console's byte order and word size, and compare:
 
@@ -60,7 +123,8 @@ ctest --test-dir build/le && ctest --test-dir build/be
 `CRUSN_DESKTOP_APP=OFF` builds the core and its probes without SDL or curl.
 With your ROM set in `roms/crusnusa.zip`, `game-probe` compares the game
 itself: `diff <(build/le/game-probe 3420) <(qemu-ppc-static build/be/game-probe 3420)`
-(a minute of attract mode, a screen hash every second; add `--widescreen`).
+(a minute of attract mode, a screen hash every second; add `--widescreen`),
+and `dcs-probe` the sound board: `diff <(build/le/dcs-probe) <(qemu-ppc-static build/be/dcs-probe)`.
 
 ## You need
 
@@ -97,7 +161,7 @@ again). ZIP only.
 | Back + Y / Back + X | test switch / service credit |
 | Back + Start | menu |
 
-The menu: resume, sound and volume, picture smooth or sharp, shape (the
+The menu: resume, renderer (GPU at 720p, or the CPU's), sound and volume, picture smooth or sharp, shape (the
 arcade monitor's 4:3 or square pixels, as the desktop's window), widescreen
 (712x400, [details](widescreen.md); from the next start), free play (the
 cabinet's adjustment, on by default as on the desktop), steering smooth or
@@ -120,11 +184,20 @@ game, and so does a disconnected controller.
 The log, `default.log` beside the `.xex`, has a line every two seconds: game
 frames and shown frames per second, interrupts per second (57 is the board's),
 any dropped after a stall, milliseconds per game frame in `MAINLOOP`, `INT0`,
-decoding and upload, and waiting for the display, and silent audio frames.
+the screen (the GPU's vertices, or the CPU's decoding and upload), and waiting
+for the display, and silent audio frames. With the GPU renderer, a `gpu:`
+line: quads a frame, the CPU's milliseconds building them, quads dropped,
+overlay pixels, texel rows copied (and how many the rolling check found) and
+palette uploads.
 
-**Status.** Compiles for the console in CI; the core's results are checked
-big-endian under qemu. Not yet run on a console: speed on the Xenon is
-unmeasured, and the log is there to measure it.
+**Status.** Runs on a console. The first pass had no sound and cars that
+floated off the road: both were byte-order bugs (the DCS boot loader, above;
+`OROMDATA`'s counts, below), found and checked with the ROM set under qemu.
+The GPU renderer is checked off the console (above); its console run is next.
+
+The port itself is unfinished upstream (`UNIMPL()` in 266 places): attract
+mode stops after about two minutes, at `CAR_FIRE` (`src/game/backgrnd.c`),
+on the desktop as on the console.
 
 ## CI
 
@@ -138,7 +211,7 @@ unmeasured, and the log is there to measure it.
   the package is uploaded as the `crusn-xbox360` artifact.
 - **rom-parity**, only when `CRUSN_ROMS_REPO` is set: `game-probe` from your
   ROM set on both byte orders, the same screens for a minute of attract mode,
-  original and widescreen. Set up once (Settings, Secrets and variables,
+  original and widescreen; and `dcs-probe`, the same sound. Set up once (Settings, Secrets and variables,
   Actions): variable `CRUSN_ROMS_REPO`, a private repository with
   `crusnusa.zip` at its root; secret `CRUSN_ROMS_TOKEN`, a fine-grained token
   with Contents: read on it. The job refuses a public ROM repository.
@@ -167,5 +240,6 @@ instead, set variable `CRUSN_RELEASE_REPO` and secret `CRUSN_RELEASE_TOKEN`
 
 ## Not done yet
 
-- A console run: frame rate, sound and the controls on hardware.
+- The GPU renderer and sound on hardware: frame rate, the quad counts, the texture copies.
+- Filtered textures at 720p (the board's are point sampled; the GPU's are too, for now).
 - A wheel, force feedback, link play, rebindable controls.
