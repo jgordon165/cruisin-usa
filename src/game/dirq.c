@@ -456,6 +456,40 @@ NOBREAK_CONTINUE:
     if (C3X_LT(C3X_ADD(rotated_trans_z, C3X_FROM_INT(clip_radius)), C3X_FROM_INT(LOW_CLIP_LEVEL))) {
         goto DISPLAY_NEXT_IMPL;
     }
+    /* TRIVIAL_REJECTION's other tests (asm 000000C9-000000E6), lost in translation: an object whose nearest point is
+       past HIGH_CLIP_LEV8, or whose radius, projected at its centre's depth, keeps it wholly above, below, left or
+       right of the screen, is tossed before its vertices are transformed. Without them every object of the course
+       was drawn, ~12,000 quads a race frame instead of a few thousand, most of them slivers at the horizon. */
+    {
+        const int z = FIX(rotated_trans_z);
+        int index;
+        c3x_reg_t inverse_z, radius, centre, half_width;
+        if (z - clip_radius > HIGH_CLIP_LEV8) {
+            goto DISPLAY_NEXT_IMPL;
+        }
+        index = (z < 0 ? 0 : z) >> 4;
+        if (index > HIGH_CLIP_LEVEL) {
+            index = HIGH_CLIP_LEVEL;
+        }
+        inverse_z = C3X_LDF(INVTAB[index]);
+        radius = C3X_MUL(C3X_FROM_INT(clip_radius), inverse_z);
+        centre = C3X_MUL(TRANSVECTOR.Y, inverse_z);
+        if (C3X_LT(C3X_ADD(C3X_ADD(radius, centre), SCRNHYI), C3X_FROM_INT(0))) {
+            goto DISPLAY_NEXT_IMPL; /* above the screen */
+        }
+        if (C3X_GT(C3X_SUB(centre, radius), SCRNHYI)) {
+            goto DISPLAY_NEXT_IMPL; /* below */
+        }
+        /* Left and right as the polygon clip has them (CLIP): wider by the widescreen margins. */
+        half_width = C3X_ADD(SCRNHXI, C3X_FROM_INT(crusn_render_x_offset(g_crusn_machine)));
+        centre = C3X_MUL(TRANSVECTOR.X, inverse_z);
+        if (C3X_LT(C3X_ADD(C3X_ADD(radius, centre), half_width), C3X_FROM_INT(0))) {
+            goto DISPLAY_NEXT_IMPL; /* to the left */
+        }
+        if (C3X_GT(C3X_SUB(centre, radius), half_width)) {
+            goto DISPLAY_NEXT_IMPL; /* to the right */
+        }
+    }
     g_dirq_debug_objects_after_z_clip += 1;
     dirq_load_obj_matrix(&object_matrix, obj);
 

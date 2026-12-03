@@ -67,6 +67,8 @@ u32* crusn_machine_render_page(const crusn_machine* machine, int page_index);
 void crusn_machine_mirror_screen_write(crusn_machine* machine, size_t offset, u32 value);
 /* 1 when the fill was taken whole (a full-page fill with the display list on, display_list.h): skip its words. */
 int crusn_machine_extend_screen_fill(crusn_machine* machine, word_addr_t address, u32 color, u32 count_minus_one);
+/* A page the game didn't erase (NOAERASE) because its next frame covers it: its display list starts again. */
+void crusn_machine_restart_unerased_page(crusn_machine* machine, word_addr_t page_address);
 int crusn_machine_init(crusn_machine* machine);
 void crusn_machine_shutdown(crusn_machine* machine);
 void crusn_machine_tick(crusn_machine* machine);

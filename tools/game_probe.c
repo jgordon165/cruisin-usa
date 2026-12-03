@@ -7,6 +7,8 @@
 #include "output.h"
 #include "cusa.h"
 #include "globals.h"
+#include "cmos.h"
+#include "vunit.h"
 #include <assert.h>
 #include <stdio.h>
 #include <math.h>
@@ -22,11 +24,33 @@ int port_take_steering_detent(void) { return 0; }
 void port_set_steering(int value) { (void)value; }
 u32 port_get_dipswitches(void) { return 0; }
 u32 port_get_commpal(void) { return 0; }
-u32 port_get_switch1(void) { return UINT32_MAX; }
+/* A played game, from the environment: PROBE_START="t1,t2,..." holds Start for 6 ticks from each tick, PROBE_GAS_FROM
+   and PROBE_GAS_TO the gas pedal floored (PROBE_GAS, 0-255) between two ticks. */
+static int g_probe_tick;
+static int probe_in_list(const char* list, int tick, int length) {
+    if (!list) return 0;
+    for (const char* p = list; *p;) {
+        const int at = atoi(p);
+        if (tick >= at && tick < at + length) return 1;
+        p = strchr(p, ',');
+        if (!p) break;
+        ++p;
+    }
+    return 0;
+}
+u32 port_get_switch1(void) {
+    return probe_in_list(getenv("PROBE_START"), g_probe_tick, 6) ? ~(u32)SW_START : UINT32_MAX;
+}
 u32 port_get_switch2(void) { return UINT32_MAX; }
 u32 port_get_switch3(void) { return UINT32_MAX; }
 int port_get_steering(void) { return PORT_STEERING_CENTER; }
-int port_get_accelerator(void) { return 0; }
+int port_get_accelerator(void) {
+    const char* from = getenv("PROBE_GAS_FROM");
+    const char* to = getenv("PROBE_GAS_TO");
+    if (from && g_probe_tick >= atoi(from) && (!to || g_probe_tick < atoi(to)))
+        return getenv("PROBE_GAS") ? atoi(getenv("PROBE_GAS")) : 255;
+    return 0;
+}
 int port_get_brake(void) { return 0; }
 void portable_audio_send_command(int code) { (void)code; }
 void crusn_yield_display_interrupt(void) {}
@@ -278,7 +302,11 @@ int main(int argc, char** argv) {
     int frames_since = 0;
     if ((gpu || quads_to >= quads_from) && crusn_display_list_enable(1, width) != 0) return 1;
     _c_int00();
+    if (getenv("PROBE_FREE_PLAY")) ADJUSTMENT_WRITE(ADJ_FREE_PLAY, 1);
+    /* PROBE_SHOTS=dir: the shown page as dir/<tick>.bmp at each hash line (--every). */
+    const char* shots = getenv("PROBE_SHOTS");
     for (int tick = 1; tick <= ticks; ++tick) {
+        g_probe_tick = tick;
         INT0();
         if (INFRAMES >= FRAMRATE + 1 && CLEARRDY == 0) {
             MAINLOOP();
@@ -310,6 +338,12 @@ int main(int argc, char** argv) {
                 hash = (hash ^ pixels[index]) * 16777619u;
             }
             printf("tick=%d mode=%x screen=%08x frames=%d\n", tick, _MODE, hash, frames_since);
+            if (shots) {
+                char shot[512];
+                snprintf(shot, sizeof shot, "%s/%06d.bmp", shots, tick);
+                crusn_machine_dump_screen_bmp(&machine, crusn_machine_screen_page(&machine, machine.display_page_index),
+                    machine.colorram_words, shot);
+            }
             frames_since = 0;
         }
     }
