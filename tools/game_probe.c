@@ -275,12 +275,14 @@ int main(int argc, char** argv) {
     u32* pixels = calloc(pixel_count, sizeof(*pixels));
     if (pixels == NULL) { crusn_machine_shutdown(&machine); return 1; }
     if (every < 1) every = 1;
+    int frames_since = 0;
     if ((gpu || quads_to >= quads_from) && crusn_display_list_enable(1, width) != 0) return 1;
     _c_int00();
     for (int tick = 1; tick <= ticks; ++tick) {
         INT0();
         if (INFRAMES >= FRAMRATE + 1 && CLEARRDY == 0) {
             MAINLOOP();
+            frames_since++;
             if (tick == page_at && write_page(&machine, crusn_display_list_active(), page_path) != 0) return 1;
             if (tick >= quads_from && tick <= quads_to) {
                 const crusn_dl_page* page = crusn_display_list_page(machine.write_page_index);
@@ -307,7 +309,8 @@ int main(int argc, char** argv) {
             for (size_t index = 0; index < pixel_count; ++index) {
                 hash = (hash ^ pixels[index]) * 16777619u;
             }
-            printf("tick=%d mode=%x screen=%08x\n", tick, _MODE, hash);
+            printf("tick=%d mode=%x screen=%08x frames=%d\n", tick, _MODE, hash, frames_since);
+            frames_since = 0;
         }
     }
     if (check_hud) check_hud_layout(&machine);

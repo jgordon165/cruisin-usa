@@ -28,9 +28,38 @@ typedef c3x_float c3x_reg_t;
 #endif
 
 static inline c3x_reg_t c3x_reg_identity(c3x_reg_t value);
+c3x_reg_t c3x_ldf(c3x_f32_t value);
+
+#ifdef C3X_USE_HOST_FLOAT
+#define c3x_ldf_inline c3x_ldf
+#else
+/* LDF, the game's most frequent operation (every float it loads: vertices, matrices, collision), inlined: a normal
+   float's bits give the C3x value directly (as c3x_from_double does a double's). Zeros, denormals, infinities and
+   NaNs call c3x_ldf. tools/c3x_probe.c checks both against the general conversion. */
+static inline c3x_reg_t c3x_ldf_inline(c3x_f32_t value) {
+    union { float f; uint32_t u; } pun;
+    uint32_t biased, f;
+    int exponent;
+    pun.f = value.value;
+    biased = (pun.u >> 23) & 0xffu;
+    f = pun.u & 0x007fffffu;
+    if (biased == 0 || biased == 0xffu) {
+        return c3x_ldf(value);
+    }
+    exponent = (int)biased - 127;
+    if ((pun.u & 0x80000000u) == 0) {
+        return (c3x_reg_t){ (uint64_t)(uint8_t)(int8_t)exponent << 32 | (uint64_t)(f << 8) };
+    }
+    if (f == 0) {
+        return (c3x_reg_t){ (uint64_t)(uint8_t)(int8_t)(exponent - 1) << 32 | 0x80000000u };
+    }
+    return (c3x_reg_t){ (uint64_t)(uint8_t)(int8_t)exponent << 32 |
+                        (0x80000000u | ((0x80000000u - (f << 8)) & 0x7fffffffu)) };
+}
+#endif
 
 #define C3X_REG(value) _Generic((value), \
-    c3x_f32_t: c3x_ldf, \
+    c3x_f32_t: c3x_ldf_inline, \
     c3x_reg_t: c3x_reg_identity \
 )(value)
 
@@ -67,7 +96,7 @@ static inline c3x_reg_t c3x_reg_identity(c3x_reg_t value);
 #define C3X_STF(value) (c3x_stf(value))
 #define C3X_STF_IMM(immediate) C3X_STF(C3X_IMM_F32(immediate))
 #define C3X_STF_INT(value) C3X_STF(C3X_FROM_INT(value))
-#define C3X_LDF(value) (c3x_ldf(value))
+#define C3X_LDF(value) (c3x_ldf_inline(value))
 #define C3X_FIX(value) (c3x_fix(C3X_REG(value)))
 #define C3X_ADDI(src, dst) ((dst) = c3x_addi(C3X_REG(dst), C3X_REG(src)))
 #define C3X_LDI(src, dst) ((dst) = c3x_ldi(C3X_REG(dst), (int32_t)(src)))
@@ -77,7 +106,6 @@ c3x_reg_t c3x_load_short(uint16_t raw);
 c3x_reg_t c3x_from_short_double(double value);
 uint32_t c3x_store(c3x_reg_t value);
 c3x_f32_t c3x_stf(c3x_reg_t value);
-c3x_reg_t c3x_ldf(c3x_f32_t value);
 c3x_reg_t c3x_from_double(double value);
 float c3x_to_float(c3x_reg_t value);
 c3x_reg_t c3x_rnd(c3x_reg_t value);
