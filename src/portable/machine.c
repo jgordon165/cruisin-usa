@@ -68,6 +68,14 @@ int crusn_machine_extend_screen_fill(crusn_machine* machine, word_addr_t address
     return 0;
 }
 
+void crusn_machine_restart_unerased_page(crusn_machine* machine, word_addr_t page_address) {
+    if (!crusn_display_list_active() || page_address < machine->memory.screen.base) return;
+    const size_t offset = page_address - machine->memory.screen.base;
+    if (offset % CRUSN_SCREEN_WORDS != 0 || offset / CRUSN_SCREEN_WORDS >= CRUSN_SCREEN_PAGES) return;
+    const int page = (int)(offset / CRUSN_SCREEN_WORDS);
+    crusn_display_list_clear(page, crusn_display_list_page(page)->clear_value);
+}
+
 crusn_machine* g_crusn_machine = NULL;
 u32 crusn_rom_words[CRUSN_ROM_WORDS] = { 0 };
 s32 crusn_waveram[CRUSN_WAVERAM_WORDS] = { 0 };

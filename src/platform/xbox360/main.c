@@ -76,7 +76,7 @@ static struct {
 } g;
 
 static struct {
-    uint64_t frames, presents, mainloop_us, int0_us, decode_us, present_us, ticks, dropped_ticks;
+    uint64_t frames, presents, mainloop_us, int0_us, decode_us, present_us, ticks, dropped_ticks, held_ticks;
     uint64_t since_us;
 } g_perf;
 
@@ -533,10 +533,10 @@ static int start_game(void) {
 static void log_perf(uint64_t now) {
     const double seconds = (double)(now - g_perf.since_us) / 1e6;
     const double frames = g_perf.frames ? (double)g_perf.frames : 1.0;
-    xsdk_log_write("perf: %.1f game frames/s, %.1f shown/s, %.1f ticks/s (%llu dropped); ms per game frame: "
-                   "MAINLOOP %.2f, INT0 %.2f, screen %.2f, display wait %.2f; silent audio frames %u",
+    xsdk_log_write("perf: %.1f game frames/s, %.1f shown/s, %.1f ticks/s (%llu dropped, %llu held for a slow frame); "
+                   "ms per game frame: MAINLOOP %.2f, INT0 %.2f, screen %.2f, display wait %.2f; silent audio frames %u",
         (double)g_perf.frames / seconds, (double)g_perf.presents / seconds, (double)g_perf.ticks / seconds,
-        (unsigned long long)g_perf.dropped_ticks, (double)g_perf.mainloop_us / 1000.0 / frames,
+        (unsigned long long)g_perf.dropped_ticks, (unsigned long long)g_perf.held_ticks, (double)g_perf.mainloop_us / 1000.0 / frames,
         (double)g_perf.int0_us / 1000.0 / frames, (double)g_perf.decode_us / 1000.0 / frames,
         (double)g_perf.present_us / 1000.0 / frames, (unsigned)x360_audio_silent_frames());
     if (crusn_display_list_active()) {
@@ -590,6 +590,14 @@ static void run(void) {
         if (accumulator >= 1000000u) {
             const uint64_t start = now_us();
             while (accumulator >= 1000000u) {
+                /* No interrupt past a frame that's due: the board's game time, its race clock (STOPWATCH and the
+                   checkpoint timer count INT0s) and its cars (moved by NFRAMES a frame) then slow together when a
+                   frame runs long, as on the board, rather than the clock running on while the cars wait. */
+                if (INFRAMES >= FRAMRATE + 1 && CLEARRDY == 0) {
+                    g_perf.held_ticks += accumulator / 1000000u;
+                    accumulator %= 1000000u;
+                    break;
+                }
                 INT0();
                 accumulator -= 1000000u;
                 g_perf.ticks++;

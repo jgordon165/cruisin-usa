@@ -125,6 +125,18 @@ With your ROM set in `roms/crusnusa.zip`, `game-probe` compares the game
 itself: `diff <(build/le/game-probe 3420) <(qemu-ppc-static build/be/game-probe 3420)`
 (a minute of attract mode, a screen hash every second; add `--widescreen`),
 and `dcs-probe` the sound board: `diff <(build/le/dcs-probe) <(qemu-ppc-static build/be/dcs-probe)`.
+`game-probe` can also play: `PROBE_FREE_PLAY=1`, `PROBE_START=600,900,1200,1500,1800` (Start held 6 ticks from each)
+and `PROBE_GAS_FROM=1500` (`PROBE_GAS_TO`, `PROBE_GAS` 0-255) start a race at Golden Gate Park on the gas, and
+`PROBE_SHOTS=dir` saves the shown page as `dir/<tick>.bmp` at each hash line.
+
+**Race frames.** The interrupt clock holds while a game frame is due: when a frame runs long the board's game time
+(the race clock counts interrupts, the cars move by `NFRAMES` a frame) slows as a whole, as on the board, instead of the
+checkpoint timer running on while the cars wait (the first GPU build lost races to it at 6 fps). Two things made those
+frames slow. The translation of `DISPLAY` had lost `TRIVIAL_REJECTION`'s far and screen tests (`DIRQ.ASM`, restored;
+the sides widened by the widescreen margins). And races set `NOAERASE`, so `FASTCLR` skips the page clear that starts
+the page's display list again: the list grew to its 16,384-quad cap, ~12,300 quads a frame, most of them older frames
+drawn again under the new one. With the infinity sky on (`MINFIN`) the frame covers the page, so the list starts again
+there too: 1,400 to 2,800 quads a race frame, with the GPU's frames 98-99.4% the CPU rasterizer's, as before.
 
 ## You need
 
@@ -185,7 +197,7 @@ game, and so does a disconnected controller.
 
 The log, `default.log` beside the `.xex`, has a line every two seconds: game
 frames and shown frames per second, interrupts per second (57 is the board's),
-any dropped after a stall, milliseconds per game frame in `MAINLOOP`, `INT0`,
+any dropped after a stall and any held for a slow frame, milliseconds per game frame in `MAINLOOP`, `INT0`,
 the screen (the GPU's vertices, or the CPU's decoding and upload), and waiting
 for the display, and silent audio frames. With the GPU renderer, a `gpu:`
 line: quads a frame, the CPU's milliseconds building them, quads dropped,
