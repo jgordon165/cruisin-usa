@@ -1560,7 +1560,7 @@ void MOD_U30(void);
 
 // rroad.asm
 // asm:  .globl GETFLYMAT_TRAIN,FLYTRAINPI,FLYTRAIN
-void GETFLYMAT_TRAIN(void);
+void GETFLYMAT_TRAIN(OBJ* obj /*AR4*/, struct PROC* p /*AR7*/);
 
 void FLYTRAIN(OBJ* obj0 /*AR0*/, OBJ* obj1 /*AR1*/, VECTOR* collision_point /*AR3*/);
 
@@ -1573,7 +1573,7 @@ void RRSTART_BOXCAR(OBJ* obj /*AR4*/);
 void FLYCARP(PROC* p /*AR7*/);
 
 // asm:  .globl DEADCARA
-void DEADCARA(void);
+void DEADCARA(struct PROC* p);
 
 // asm:  .globl RAMPDOWNTRAINSND
 void RAMPDOWNTRAINSND(void);

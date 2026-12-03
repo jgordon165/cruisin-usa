@@ -306,8 +306,8 @@ static void apply_renderer(void) {
     crusn_display_list_enable(0, 0);
 }
 
-/* After each MAINLOOP, as on the desktop: the game's frame goes to the display. Waiting for a front buffer here
-   paces the loop to the display; the interrupt clock keeps the game's own 57 Hz. */
+/* After each MAINLOOP, as on the desktop: the game's frame goes to the display. The interrupt clock paces the game
+   (57 Hz); with a front buffer per frame in flight (video_xenos.h) this rarely waits for the display. */
 void crusn_yield_display_interrupt(void) {
     uint64_t start = now_us();
     if (!x360_video_begin()) {

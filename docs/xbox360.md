@@ -138,8 +138,14 @@ checkpoint timer running on while the cars wait (the first GPU build lost races 
 frames slow. The translation of `DISPLAY` had lost `TRIVIAL_REJECTION`'s far and screen tests (`DIRQ.ASM`, restored;
 the sides widened by the widescreen margins). And races set `NOAERASE`, so `FASTCLR` skips the page clear that starts
 the page's display list again: the list grew to its 16,384-quad cap, ~12,300 quads a frame, most of them older frames
-drawn again under the new one. With the infinity sky on (`MINFIN`) the frame covers the page, so the list starts again
-there too: 1,400 to 2,800 quads a race frame, with the GPU's frames 98-99.4% the CPU rasterizer's, as before.
+drawn again under the new one. With the infinity sky on (`MINFIN`), or inside a tunnel (`MINTUNNEL`, its walls), the
+frame covers the page, so the list starts again there too: 1,400 to 2,800 quads a race frame, with the GPU's frames
+98-99.6% the CPU rasterizer's, as before. `PROBE_QUADS=1` adds the page's quad count and `NOAERASE` to each hash line,
+which is how the tunnel's pile-up (6-8 fps on the console, 11,000-15,000 quads) was found.
+
+**Frames in flight.** The console keeps three front buffers and three GPU vertex buffers (`X360_FRAMES_IN_FLIGHT`).
+With two, a frame that took a little over one refresh (a race frame is ~18 ms of game and ~6 ms of drawing) waited for
+the next one before it could start drawing the one after: races settled at 20 fps where the board runs 28.5.
 
 ## You need
 

@@ -214,9 +214,9 @@ FASTCLR1:
 #ifdef CRUISN_PORTABLE
         /* The board keeps the old frame's pixels, painted over by the next; a host drawing the page from its list
            (display_list.h) would keep its quads instead, a race's dozen thousand a frame drawn again under the next
-           until the list is full. With the infinity sky on, the frame paints the whole page, so the list starts
-           again here. */
-        if (_MODE & MINFIN) {
+           until the list is full. With the infinity sky on, or inside a tunnel (its walls), the frame paints the
+           whole page, so the list starts again here. */
+        if (_MODE & (MINFIN | MINTUNNEL)) {
             crusn_machine_restart_unerased_page(g_crusn_machine,
                 ACTIVE_SCREEN == SCREEN1I ? (word_addr_t)SCREEN1I : (word_addr_t)SCREEN0I);
         }

@@ -249,9 +249,10 @@ static void (*BONUS_TABLE[])(void) = {
 void BONUS14(void) {
     // asm 00003970: 	LDI	14,R1
     // asm 00003971: 	BU	LK
-    // WARNING CHECK FOR FALLTHROUGH TO NEXT FUNCTION
-    TRACE_EVENT(&g_crusn_machine->trace, "function", "BONUS14", 0, 0);
-    UNIMPL();
+    /* No LDI R0 here, so NEXT_STARTUP gets whatever R0 already held: 45 from SECTION_ROUTINE (ROUTINE_TABLE slot 45,
+       BACKGRND.ASM 00004009 LDI AR0,R0), or this routine's own address from TIMED_OUT (LDI *AR2,R0 / CALLU R0).
+       Leg 14 is the last, so no leg launch ever copies NEXT_STARTUP into STARTSECTION after it; 45 stands for both. */
+    BONUS_LK(45, 14);
 }
 
 void BONUS13(void) {

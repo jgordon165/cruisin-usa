@@ -350,7 +350,11 @@ int main(int argc, char** argv) {
             for (size_t index = 0; index < pixel_count; ++index) {
                 hash = (hash ^ pixels[index]) * 16777619u;
             }
-            printf("tick=%d mode=%x screen=%08x frames=%d\n", tick, _MODE, hash, frames_since);
+            printf("tick=%d mode=%x screen=%08x frames=%d", tick, _MODE, hash, frames_since);
+            /* PROBE_QUADS: the shown page's display-list length (a page that piles up quads shows here) */
+            if (getenv("PROBE_QUADS") && crusn_display_list_active())
+                printf(" quads=%u noaerase=%d", (unsigned)crusn_display_list_page(machine.display_page_index)->quad_count, NOAERASE);
+            printf("\n");
             if (shots) {
                 char shot[512];
                 snprintf(shot, sizeof shot, "%s/%06d.bmp", shots, tick);

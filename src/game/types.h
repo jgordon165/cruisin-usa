@@ -1052,6 +1052,24 @@ typedef struct PROC_CONTEXT {
             int loop_count; // AR5 across SLEEP
         } HOTTUB_SCENE;
         struct {
+            OBJ* obj;                 // AR4
+            int lead;                 // PDATA: the lead engine (1) or a boxcar following it (0)
+            u32 section_link;         // PDATA+2: OLINK2+0500h, the section the car came with
+            c3x_f32_t collision_dist; // DELTA_PLYRDIST: the engine's last distance to the crossing
+        } RROAD_TRAIN;
+        struct {
+            int volume; // R5 across SLEEP
+        } RAMPDOWNTRAINSND;
+        struct {
+            OBJ* obj;            // AR4
+            c3x_f32_t z_rate;    // PDATA
+            c3x_f32_t y_rate;    // PDATA+1
+            c3x_f32_t x_rate;    // PDATA+2 (unused)
+            c3x_f32_t z_total;   // PDATA+3
+            c3x_f32_t y_total;   // PDATA+4
+            c3x_f32_t x_total;   // PDATA+5
+        } FLYTRAINP;
+        struct {
             OBJ* obj;          // AR4
             const int* script; // AR6
             int script_index;  // AR5 - AR6
