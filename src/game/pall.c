@@ -820,6 +820,15 @@ static PALXFER* PALXFER_GET(void) {
     // asm: 	STI	R0,@PALXFER_AVAILABLE_P
     PALXFER_AVAILABLE_P = 1;
 
+#ifdef CRUISN_PORTABLE
+    /* On the board the display interrupt drains this queue (PAL_XFER, 12 a vblank) even in the middle of a long
+       setup; here interrupts run only between frames, and a section load after a won race (FULLSETUP_SANFRAN from
+       BONSCRN2) queued more than its 128 blocks in one frame. Drain it as that interrupt would have. */
+    while (PALXFER_FREE == NULL) {
+        PAL_XFER();
+        PALXFER_AVAILABLE_P = 1;
+    }
+#endif
     // asm: 	LDI	@PALXFER_FREE,AR0
     PALXFER* xfer = PALXFER_FREE;
 

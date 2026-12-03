@@ -1411,6 +1411,8 @@ static void CLINTON_SHOW(PROC* p) {
         goto PROC_RESUME_2;
     case 3:
         goto PROC_RESUME_3;
+    case 4:
+        goto PROC_RESUME_4;
     }
     // asm 00003BDB: 	LDI	RM_SINGLE,R0
     // asm 00003BDC: 	STI	R0,@RACE_MODE
@@ -1439,7 +1441,7 @@ static void CLINTON_SHOW(PROC* p) {
         goto NOCLINTON;
     }
     // asm 00003BED: 	JSRP	HOTTUB_SCENE
-    HOTTUB_SCENE();
+    JSRP(HOTTUB_SCENE, 4);
 NOCLINTON:
     // 	;patched from hottub.asm
     // 	;to cure potential lockup when HOTTUB_SCENE

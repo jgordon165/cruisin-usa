@@ -2374,14 +2374,14 @@ static int FLAGANITALL[] = {
     -1,
 };
 /* asm: RUT_ANIS	.word	rut,rut2,rut3,-1 */
-static int RUT_ANIS[] = {
+int RUT_ANIS[] = {
     rut_ROM,
     rut2_ROM,
     rut3_ROM,
     -1,
 };
 /* asm: HUNGH_ANIS	.word	hungh1,hungh2,hungh3,hungh4,hungh5,hungh6,hungh7,-1 */
-static int HUNGH_ANIS[] = {
+int HUNGH_ANIS[] = {
     hungh1_ROM,
     hungh2_ROM,
     hungh3_ROM,

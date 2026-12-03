@@ -3759,6 +3759,9 @@ FLYCARWT:
     // asm 0000254F: 	LDI	*+AR4(ODIST),R0	     	;OUT OF RANGE?
     // asm 00002550: 	CMPI	-6000,R0
     // asm 00002551: 	BLT	FLYCARPXX		;YES CLEAN IT UP...
+    /* A resume lands here with the locals unset: the asm keeps them in AR4/AR5 across the sleep. */
+    obj = p->ctx.FLYCARP.obj;
+    carblk = obj->carblk;
     state = 1; // ;STATE #
     if (obj->dist < -6000) {
         goto FLYCARPXX; // ;YES CLEAN IT UP...

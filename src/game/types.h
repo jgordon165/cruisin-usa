@@ -1046,7 +1046,17 @@ typedef struct PROC_CONTEXT {
         struct {
             OBJ* obj;
             int script_start;
+            int loop_count; // AR5 across SLEEP
         } BABE_IBO;
+        struct {
+            int loop_count; // AR5 across SLEEP
+        } HOTTUB_SCENE;
+        struct {
+            OBJ* obj;          // AR4
+            const int* script; // AR6
+            int script_index;  // AR5 - AR6
+            int ticks;         // R4 across SLEEP
+        } HOTTUB_ANI;
         struct {
             int saved_mode;
             const struct WAVEFLAG_ENTRY* list_ptr;
