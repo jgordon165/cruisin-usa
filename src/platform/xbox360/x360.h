@@ -15,7 +15,7 @@ typedef struct x360_settings {
     uint8_t sharp;          /* 0 smooth (bilinear), 1 sharp */
     uint8_t aspect;         /* 0 the arcade monitor's 4:3, 1 square pixels (as the desktop's window) */
     uint8_t widescreen;     /* 712x400 with scenery at the sides (docs/widescreen.md); applies from the next start */
-    uint8_t free_play;      /* the cabinet's FREE PLAY adjustment, as the desktop's default */
+    uint8_t free_play;      /* unused: free play is always on until the port has coins (main.c) */
     uint8_t steer_smooth;   /* race steering: 1 curve and easing, 0 the stick as the wheel */
     uint8_t steer_invert;
     uint8_t deadzone;       /* percent of the stick's travel */

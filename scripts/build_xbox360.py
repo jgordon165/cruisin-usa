@@ -43,9 +43,8 @@ Controls
   right / left trigger  gas / brake
   RB / LB (D-pad up/down)  shift up / down
   X Y B                 view 1 2 3          A  radio
-  Start                 start               Back  coin (on release)
-  Back + Y              test switch         Back + X  service credit
-  Back + Start          menu: sound, picture, widescreen, free play, steering, save and quit
+  Start                 start               (free play: no coin door yet)
+  Back + Start          menu: sound, picture, widescreen, steering, save and quit
 
 Saves go to save/ in this folder: the cabinet's CMOS (adjustments, high scores) and the menu's settings. The log
 is default.log. SAVE AND QUIT goes to the default dashboard; a file dashboard.txt here holding a .xex path (for

@@ -157,18 +157,20 @@ again). ZIP only.
 | X Y B | view 1, 2, 3 |
 | A | radio |
 | Start | start |
-| Back (on release) | coin |
-| Back + Y / Back + X | test switch / service credit |
 | Back + Start | menu |
+
+No coin door yet: the port hasn't translated the game's coin routines (`COIN1`, `SERV_COIN` in `src/game/coin.c` are
+`UNIMPL`, and a coin stopped the game), so the cabinet stays on free play. The mapping for a coin (Back), the test
+switch (Back + Y) and a service credit (Back + X) is kept in `pad_map.c`, built with `CRUSN_X360_COIN_DOOR`.
 
 The menu: resume, renderer (GPU at 720p, or the CPU's), sound and volume, picture smooth or sharp, shape (the
 arcade monitor's 4:3 or square pixels, as the desktop's window), widescreen
-(712x400, [details](widescreen.md); from the next start), free play (the
-cabinet's adjustment, on by default as on the desktop), steering smooth or
+(712x400, [details](widescreen.md); from the next start), steering smooth or
 direct, steering inverted, stick dead zone, boot screens, save and quit.
 
 The cabinet's CMOS (adjustments, audits, high scores) is kept in
-`save/cmos.bin` beside `default.xex`, loaded before the boot code checks it
+`save/cmos.bin` beside `default.xex` (written beside and renamed over the old
+copy; on a drive that can't rename, such as a FAT32 USB stick, written in place), loaded before the boot code checks it
 as a real cabinet's battery-backed RAM, and saved every five seconds while it
 changes and on leaving; the menu's settings in `save/xbox360.bin`. Each is
 written beside and then moved over the old one, kept as `.bak`, since Xbox

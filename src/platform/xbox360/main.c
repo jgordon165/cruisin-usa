@@ -116,33 +116,42 @@ static size_t load_bytes(const char* path, uint8_t* data, size_t size) {
 /* Written beside, then moved over the old file, which is kept as .bak until then: Xbox Home ends the title without
    warning (xsdk docs/GUIDE.md, "A title's life"), and a file being written is lost with it. An open file can't be
    renamed or removed (docs/PITFALLS.md), so each is closed first. As the Daytona USA port saves. */
-static int save_bytes(const char* path, const uint8_t* data, size_t size) {
-    char temporary[96], backup[96];
-    FILE* file;
+static int write_file(const char* path, const uint8_t* data, size_t size) {
+    FILE* file = fopen(path, "wb");
     int ok;
-    snprintf(temporary, sizeof temporary, "%s.tmp", path);
-    snprintf(backup, sizeof backup, "%s.bak", path);
-    file = fopen(temporary, "wb");
     if (!file) {
         return 0;
     }
     ok = fwrite(data, 1, size, file) == size;
     ok = fflush(file) == 0 && ok;
     ok = fclose(file) == 0 && ok;
-    if (!ok) {
-        return 0;
-    }
-    if (file_exists(path)) {
-        remove(backup);
-        if (rename(path, backup) != 0) {
-            return 0;
+    return ok;
+}
+
+/* Written beside, then renamed over the old file, which is kept as .bak until then, so a save cut short (the
+ * console turned off, Xbox Home) leaves one whole copy. A USB stick's FAT32 driver can't rename: the console's first
+ * log had the .tmp written and then not found by the rename (0xC0000034, xsdk's rename has only been tried on the hard
+ * drive). There the file is written in place instead, after the old copy went to .bak where it could, and from then
+ * on straight away. */
+static int save_bytes(const char* path, const uint8_t* data, size_t size) {
+    static int renames_work = 1; /* until one fails: then in place, without xsdk logging each failed rename */
+    char temporary[96], backup[96];
+    snprintf(temporary, sizeof temporary, "%s.tmp", path);
+    snprintf(backup, sizeof backup, "%s.bak", path);
+    if (renames_work && write_file(temporary, data, size)) {
+        int moved_old = 1;
+        if (file_exists(path)) {
+            remove(backup);
+            moved_old = rename(path, backup) == 0;
         }
+        if (moved_old && rename(temporary, path) == 0) {
+            return 1;
+        }
+        remove(temporary);
+        renames_work = 0;
+        xsdk_log_write("save: this drive can't rename, so saves are written in place");
     }
-    if (rename(temporary, path) == 0) {
-        return 1;
-    }
-    rename(backup, path);
-    return 0;
+    return write_file(path, data, size);
 }
 
 static void load_settings(void) {
@@ -326,7 +335,7 @@ int crusn_measure_attract_end(void) {
 
 /* --- The menu (Back + Start) -------------------------------------------------------------------------------- */
 
-enum { ITEM_RESUME, ITEM_RENDERER, ITEM_SOUND, ITEM_VOLUME, ITEM_PICTURE, ITEM_ASPECT, ITEM_WIDESCREEN, ITEM_FREE_PLAY,
+enum { ITEM_RESUME, ITEM_RENDERER, ITEM_SOUND, ITEM_VOLUME, ITEM_PICTURE, ITEM_ASPECT, ITEM_WIDESCREEN,
        ITEM_STEERING, ITEM_INVERT, ITEM_DEADZONE, ITEM_BOOT, ITEM_QUIT, ITEM_COUNT };
 
 static void apply_settings(void) {
@@ -348,10 +357,6 @@ static void menu_change(int item, int direction) {
     case ITEM_PICTURE: g_settings.sharp ^= 1; break;
     case ITEM_ASPECT: g_settings.aspect ^= 1; break;
     case ITEM_WIDESCREEN: g_settings.widescreen ^= 1; break;
-    case ITEM_FREE_PLAY:
-        g_settings.free_play ^= 1;
-        ADJUSTMENT_WRITE(ADJ_FREE_PLAY, g_settings.free_play);
-        break;
     case ITEM_STEERING: g_settings.steer_smooth ^= 1; break;
     case ITEM_INVERT: g_settings.steer_invert ^= 1; break;
     case ITEM_DEADZONE: {
@@ -377,7 +382,6 @@ static void draw_menu(int selection) {
     snprintf(lines[ITEM_ASPECT], 64, "SHAPE: %s", g_settings.aspect ? "SQUARE PIXELS" : "ARCADE 4:3");
     snprintf(lines[ITEM_WIDESCREEN], 64, "WIDESCREEN: %s%s", g_settings.widescreen ? "ON" : "OFF",
         g_settings.widescreen != g.widescreen ? " (NEXT START)" : "");
-    snprintf(lines[ITEM_FREE_PLAY], 64, "FREE PLAY: %s", g_settings.free_play ? "ON" : "OFF");
     snprintf(lines[ITEM_STEERING], 64, "STEERING: %s", g_settings.steer_smooth ? "SMOOTH" : "DIRECT");
     snprintf(lines[ITEM_INVERT], 64, "STEERING INVERTED: %s", g_settings.steer_invert ? "YES" : "NO");
     snprintf(lines[ITEM_DEADZONE], 64, "STICK DEAD ZONE: %d%%", g_settings.deadzone);
@@ -514,7 +518,9 @@ static int start_game(void) {
     apply_renderer();
 
     _c_int00();
-    ADJUSTMENT_WRITE(ADJ_FREE_PLAY, g_settings.free_play);
+    /* Free play, always: the port hasn't translated the coin routines (COIN1, SERV_COIN are UNIMPL), so the pad has
+       no coin door (pad_map.h) and a cabinet set to coins could never start. */
+    ADJUSTMENT_WRITE(ADJ_FREE_PLAY, 1);
     x360_input_reset();
     x360_input_set_paused(0);
     xsdk_log_write("start: running, %s, %dx%d, %s renderer", g.widescreen ? "widescreen" : "original",
