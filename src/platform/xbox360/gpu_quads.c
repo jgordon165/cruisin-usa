@@ -312,7 +312,7 @@ static volatile uint32_t* put_quad(volatile uint32_t* out, const board_to_clip* 
 }
 
 void x360_gpu_draw(const crusn_machine* machine, const crusn_dl_page* page, uint32_t display_width,
-    uint32_t display_height, float aspect) {
+    uint32_t display_height, float aspect, bool over_last_frame) {
     const uint64_t start = now_us();
     const int render_width = crusn_render_width(machine);
     const float x_offset = (float)crusn_render_x_offset(machine);
@@ -335,7 +335,7 @@ void x360_gpu_draw(const crusn_machine* machine, const crusn_dl_page* page, uint
     m.scale_x = shown_width / (float)render_width * 2.0f / (float)display_width;
     m.offset_x = (left + x_offset * shown_width / (float)render_width) * 2.0f / (float)display_width - 1.0f;
 
-    {
+    if (!over_last_frame) {
         /* The clear: the whole game rectangle, the page's fill colour. */
         const float x0 = -x_offset, x1 = (float)CRUSN_SCREEN_WIDTH + x_offset;
         const float x[4] = { x0, x1, x1, x0 }, y[4] = { 0.0f, 0.0f, (float)CRUSN_SCREEN_HEIGHT, (float)CRUSN_SCREEN_HEIGHT };

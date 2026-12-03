@@ -73,7 +73,7 @@ void crusn_machine_restart_unerased_page(crusn_machine* machine, word_addr_t pag
     const size_t offset = page_address - machine->memory.screen.base;
     if (offset % CRUSN_SCREEN_WORDS != 0 || offset / CRUSN_SCREEN_WORDS >= CRUSN_SCREEN_PAGES) return;
     const int page = (int)(offset / CRUSN_SCREEN_WORDS);
-    crusn_display_list_clear(page, crusn_display_list_page(page)->clear_value);
+    crusn_display_list_restart_unerased(page);
 }
 
 crusn_machine* g_crusn_machine = NULL;

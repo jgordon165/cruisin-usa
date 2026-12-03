@@ -1,7 +1,7 @@
 /* The display through xsdk's GPU layer (video_xenos.h), from the Daytona USA port's video_xenos.c. One frame:
  *   xsdk_present_begin (waits for a front buffer to come off screen)
  *   the screen texture's quad, then the text, into eDRAM
- *   xsdk_gpu_resolve into the front buffer (eDRAM cleared for the next frame)
+ *   xsdk_gpu_resolve into the front buffer (eDRAM cleared for the next frame, or kept: x360_video_end_keeping)
  *   xsdk_present_end (shown at a vblank)
  * as xsdk's samples do (xsdk docs/GUIDE.md, "A title's life"). The screen textures take turns, one per front buffer
  * (X360_FRAMES_IN_FLIGHT): the frame that last drew a texture is off screen, so the GPU is done with it when
@@ -58,6 +58,7 @@ static struct {
     float quad_aspect;
     volatile uint32_t* quads;
     uint32_t* staging; /* TEXTURE_WIDTH x TEXTURE_HEIGHT, CPU memory */
+    bool kept; /* the last frame stayed in eDRAM for the next (x360_video_end_keeping) */
 } v;
 
 /* GPU memory takes 32-bit stores (xsdk docs/PITFALLS.md, "Plain stores to GPU memory"). */
@@ -233,4 +234,18 @@ void x360_video_text(int32_t x, int32_t y, uint32_t scale, uint32_t argb, const 
 void x360_video_end(uint32_t clear_argb) {
     xsdk_gpu_resolve(v.address, v.width, v.height, clear_argb);
     xsdk_present_end();
+    v.kept = false;
+}
+
+void x360_video_end_keeping(void) {
+    /* eDRAM is the one target (x360_video_begin), so what the resolve leaves there is where the next frame starts. */
+    xsdk_gpu_set_resolve_clears(false, true);
+    xsdk_gpu_resolve(v.address, v.width, v.height, 0);
+    xsdk_gpu_set_resolve_clears(true, true);
+    xsdk_present_end();
+    v.kept = true;
+}
+
+bool x360_video_last_frame_kept(void) {
+    return v.kept;
 }

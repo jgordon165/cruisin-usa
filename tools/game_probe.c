@@ -182,6 +182,15 @@ static int write_page(crusn_machine* machine, int gpu, const char* path) {
         if (page->overlay_pixels) {
             for (size_t i = 0; i < count; ++i) if (page->overlay_written[i]) out[i] = page->overlay[i];
         }
+        {
+            /* The pixels no quad (or overlay pixel) covers: they show the clear, or on a page drawn without one
+               (unerased) the frame before. */
+            size_t uncovered = 0;
+            for (size_t i = 0; i < count; ++i) {
+                if (g_model_owner[i] < 0 && !(page->overlay_pixels && page->overlay_written[i])) uncovered++;
+            }
+            fprintf(stderr, "page-at: %zu pixels uncovered, unerased=%d\n", uncovered, page->unerased);
+        }
     }
     if (gpu && getenv("PROBE_REPLAY")) {
         /* The recorded list through the CPU rasterizer instead of the model (the run ends after this). */
