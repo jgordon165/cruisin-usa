@@ -8,6 +8,8 @@
 #include "cusa.h"
 #include "globals.h"
 #include "cmos.h"
+#include "hud.h"
+#include "bonus.h"
 #include "vunit.h"
 #include <assert.h>
 #include <stdio.h>
@@ -307,6 +309,17 @@ int main(int argc, char** argv) {
     const char* shots = getenv("PROBE_SHOTS");
     for (int tick = 1; tick <= ticks; ++tick) {
         g_probe_tick = tick;
+        /* PROBE_FIRST: the player held in 1st place with time on the clock, to reach what a win shows (the trophy
+           girl, the free race). */
+        /* PROBE_WAVE=n from PROBE_WAVE_FROM to PROBE_WAVE_TO: the leg counter (set at each leg's finish line) held at
+           n, e.g. 14 after the first race to reach the finale. */
+        if (getenv("PROBE_WAVE") && getenv("PROBE_WAVE_FROM") && tick >= atoi(getenv("PROBE_WAVE_FROM"))
+            && (!getenv("PROBE_WAVE_TO") || tick < atoi(getenv("PROBE_WAVE_TO"))))
+            BONUS_WAVE = atoi(getenv("PROBE_WAVE"));
+        if (getenv("PROBE_FIRST")) {
+            POSITION = 1;
+            if (_countdown > 0 && _countdown < 20) _countdown = 20;
+        }
         INT0();
         if (INFRAMES >= FRAMRATE + 1 && CLEARRDY == 0) {
             MAINLOOP();

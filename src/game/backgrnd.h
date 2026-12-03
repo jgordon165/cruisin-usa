@@ -6,6 +6,9 @@
 /* Generated from asm/BACKGRND.ASM. */
 
 // BACKGRND.ASM
+// asm: 	.globl	RUT_ANISI,HUNGH_ANISI		;(animation scripts HOTTUB.ASM runs too)
+extern int RUT_ANIS[];
+extern int HUNGH_ANIS[];
 // asm: 	.bss	STARTSECTION,1		;Section index to start game at
 extern int STARTSECTION;
 // asm: 	.bss	START_POS,3   		;Section X Y Z start (if DEBUGSECTION != 0)

@@ -127,7 +127,10 @@ itself: `diff <(build/le/game-probe 3420) <(qemu-ppc-static build/be/game-probe 
 and `dcs-probe` the sound board: `diff <(build/le/dcs-probe) <(qemu-ppc-static build/be/dcs-probe)`.
 `game-probe` can also play: `PROBE_FREE_PLAY=1`, `PROBE_START=600,900,1200,1500,1800` (Start held 6 ticks from each)
 and `PROBE_GAS_FROM=1500` (`PROBE_GAS_TO`, `PROBE_GAS` 0-255) start a race at Golden Gate Park on the gas, and
-`PROBE_SHOTS=dir` saves the shown page as `dir/<tick>.bmp` at each hash line.
+`PROBE_SHOTS=dir` saves the shown page as `dir/<tick>.bmp` at each hash line. To reach what a win shows,
+`PROBE_FIRST=1` holds the player in 1st with time on the clock (the trophy girl, the free race), and `PROBE_WAVE=14`
+with `PROBE_WAVE_FROM=10600` (and `PROBE_WAVE_TO=16000`) makes the first race the last leg, so the White House finale
+follows it.
 
 **Race frames.** The interrupt clock holds while a game frame is due: when a frame runs long the board's game time
 (the race clock counts interrupts, the cars move by `NFRAMES` a frame) slows as a whole, as on the board, instead of the

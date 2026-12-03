@@ -7,11 +7,11 @@
 
 // HOTTUB.ASM
 // asm: 	.bss	PRES,1
-extern int PRES;
+extern struct OBJ* PRES;
 // asm: 	.bss	WATCHOBJ,1
-extern int WATCHOBJ;
-void HT_HOTTUB(void);
-void HT_RADAR(void);
-void HT_STAGENT(void);
+extern struct OBJ* WATCHOBJ;
+void HT_HOTTUB(struct OBJ* obj /*AR4*/);
+void HT_RADAR(struct OBJ* obj /*AR4*/);
+void HT_STAGENT(struct OBJ* obj /*AR4*/);
 
 #endif /* HOTTUB_H */

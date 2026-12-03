@@ -1152,7 +1152,7 @@ void HEX2ASC(void);
 
 // hottub.asm
 // asm:  .globl HOTTUB_SCENE
-void HOTTUB_SCENE(void);
+void HOTTUB_SCENE(struct PROC* p);
 
 // hpmath.c
 // asm:  .globl _HPcos,_HPsin
