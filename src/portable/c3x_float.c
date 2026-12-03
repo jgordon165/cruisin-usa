@@ -1,6 +1,7 @@
 #include "c3x_float.h"
 
 #include <math.h>
+#include <string.h>
 
 static uint16_t c3x_double_to_short_raw(double value) {
     int exponent;
@@ -93,6 +94,21 @@ static float c3x_single_raw_to_float(uint32_t raw) {
     }
 
     fraction = raw & 0x007fffffu;
+    if (exponent >= -126 && exponent <= 126) {
+        /* On the bits (c3x_to_double): a normal float. Past these exponents ldexpf rounds to a denormal or
+           overflows, so the general code below does those. */
+        uint32_t bits;
+        float result;
+        if ((raw & 0x00800000u) == 0) {
+            bits = (uint32_t)(exponent + 127) << 23 | fraction;
+        } else if (fraction == 0) {
+            bits = 0x80000000u | (uint32_t)(exponent + 128) << 23;
+        } else {
+            bits = 0x80000000u | (uint32_t)(exponent + 127) << 23 | (0x00800000u - fraction);
+        }
+        memcpy(&result, &bits, sizeof result);
+        return result;
+    }
     if ((raw & 0x00800000u) == 0) {
         mantissa = 1.0f + ((float)fraction / 8388608.0f);
     } else {
@@ -278,26 +294,36 @@ static uint32_t c3x_mantissa(c3x_float value) {
     return (uint32_t)(value.bits & C3X_MANT_MASK);
 }
 
+/* The conversions between the C3x format and IEEE doubles and floats are done on the bits: both are a sign, an
+   exponent and a fraction, so shifts give exactly what frexp, ldexp and floor gave (tools/c3x_probe.c's hashes
+   are unchanged, on both byte orders), at a fraction of the cost. They were nearly half the game's time; libm's
+   frexp and ldexp are slow on the Xbox 360's in-order PowerPC. The general code stays for what the bits can't
+   say as simply: infinities, NaNs, and floats that come out denormal. */
+static double c3x_double_from_bits(uint64_t bits) {
+    double value;
+    memcpy(&value, &bits, sizeof value);
+    return value;
+}
+
 static double c3x_to_double(c3x_float value) {
     int exponent;
     uint32_t mantissa_bits;
     uint32_t fraction;
-    double mantissa;
 
     exponent = c3x_exponent(value);
     mantissa_bits = c3x_mantissa(value);
     if (exponent == -128) {
         return 0.0;
     }
-
+    /* 1.f x 2^e, or (-2 + .f) x 2^e = -(1 + (1 - .f)) x 2^e (-1 x 2^(e+1) when .f is 0). */
     fraction = mantissa_bits & 0x7fffffffu;
     if ((mantissa_bits & 0x80000000u) == 0) {
-        mantissa = 1.0 + ((double)fraction / 2147483648.0);
-    } else {
-        mantissa = -2.0 + ((double)fraction / 2147483648.0);
+        return c3x_double_from_bits((uint64_t)(exponent + 1023) << 52 | (uint64_t)fraction << 21);
     }
-
-    return ldexp(mantissa, exponent);
+    if (fraction == 0) {
+        return c3x_double_from_bits(1ull << 63 | (uint64_t)(exponent + 1024) << 52);
+    }
+    return c3x_double_from_bits(1ull << 63 | (uint64_t)(exponent + 1023) << 52 | (uint64_t)(0x80000000u - fraction) << 21);
 }
 
 static c3x_float c3x_from_double_trunc(double value) {
@@ -305,6 +331,37 @@ static c3x_float c3x_from_double_trunc(double value) {
     double mantissa;
     double fraction;
     uint64_t fraction_bits;
+    uint64_t bits;
+
+    memcpy(&bits, &value, sizeof bits);
+    {
+        const int biased = (int)((bits >> 52) & 0x7ffu);
+        const uint64_t f = bits & 0x000fffffffffffffull;
+        const int negative = (int)(bits >> 63);
+        if (biased == 0) {
+            return c3x_pack(-128, 0); /* zero, or a denormal: far below the C3x's range */
+        }
+        if (biased != 0x7ff) {
+            exponent = biased - 1023;
+            if (exponent < -127) {
+                return c3x_pack(-128, 0);
+            }
+            if (exponent > 127) {
+                return c3x_pack(127, negative ? 0xffffffffu : 0x7fffffffu);
+            }
+            if (!negative) {
+                /* 1.f, truncated to 31 bits of fraction */
+                return c3x_pack(exponent, (uint32_t)(f >> 21));
+            }
+            if (f == 0) {
+                return c3x_pack(exponent - 1, 0x80000000u); /* -1 x 2^e as -2 x 2^(e-1) */
+            }
+            /* -(1 + f) = -2 + (1 - f): the fraction floor((1 - f) x 2^31) = 2^31 - ceil(f x 2^31). */
+            return c3x_pack(exponent,
+                0x80000000u | ((0x80000000u - (uint32_t)((f + 0x1fffffu) >> 21)) & 0x7fffffffu));
+        }
+        /* An infinity or a NaN: as before. */
+    }
 
     if (value == 0.0) {
         return c3x_pack(-128, 0);
@@ -703,8 +760,29 @@ int c3x_fix(c3x_reg_t value) {
 
 #endif
 
+/* The game's immediates (C3X_IMM_F32: a constant in each use, a few hundred in all) are converted again at every
+   use, through frexp and ldexp. The conversion is a function of the double's bits alone, so it is kept: the same
+   results, without the libm calls (tools/c3x_probe.c). The game runs on one thread. */
 c3x_reg_t c3x_from_short_double(double value) {
-    return c3x_load_short(c3x_double_to_short_raw(value));
+    enum { SLOTS = 512 };
+    static struct {
+        uint64_t key;
+        c3x_reg_t value;
+        int used;
+    } cache[SLOTS];
+    uint64_t bits;
+    uint32_t mix;
+    unsigned slot;
+    memcpy(&bits, &value, sizeof bits);
+    mix = (uint32_t)bits ^ (uint32_t)(bits >> 32);
+    slot = (unsigned)((mix ^ (mix >> 15)) * 0x9E3779B1u >> 23) & (SLOTS - 1);
+    if (cache[slot].used && cache[slot].key == bits) {
+        return cache[slot].value;
+    }
+    cache[slot].value = c3x_load_short(c3x_double_to_short_raw(value));
+    cache[slot].key = bits;
+    cache[slot].used = 1;
+    return cache[slot].value;
 }
 
 c3x_f32_t c3x_stf(c3x_reg_t value) {
@@ -712,5 +790,26 @@ c3x_f32_t c3x_stf(c3x_reg_t value) {
 }
 
 c3x_reg_t c3x_ldf(c3x_f32_t value) {
+#ifndef C3X_USE_HOST_FLOAT
+    /* The game's most frequent operation (every float it loads: vertices, matrices, collision), so straight from
+       the float's bits, as c3x_from_double_trunc does a double's: the same result (tools/c3x_probe.c). Zeros,
+       denormals, infinities and NaNs go the general way. */
+    uint32_t bits;
+    memcpy(&bits, &value.value, sizeof bits);
+    {
+        const uint32_t biased = (bits >> 23) & 0xffu;
+        const uint32_t f = bits & 0x007fffffu;
+        if (biased != 0 && biased != 0xffu) {
+            const int exponent = (int)biased - 127;
+            if ((bits & 0x80000000u) == 0) {
+                return c3x_pack(exponent, f << 8);
+            }
+            if (f == 0) {
+                return c3x_pack(exponent - 1, 0x80000000u);
+            }
+            return c3x_pack(exponent, 0x80000000u | ((0x80000000u - (f << 8)) & 0x7fffffffu));
+        }
+    }
+#endif
     return c3x_from_double((double)value.value);
 }

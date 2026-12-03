@@ -20,13 +20,14 @@ typedef struct {
 } probe_hash;
 
 enum { OP_LOAD, OP_ROUNDTRIP, OP_DOUBLE, OP_SHORT, OP_RND, OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_NEG_ABS, OP_CMP,
-       OP_FIX, OP_ADDI, OP_LDI, OP_FLOAT, OP_COUNT };
+       OP_FIX, OP_ADDI, OP_LDI, OP_FLOAT, OP_RAW_FLOAT, OP_RAW_DOUBLE, OP_COUNT };
 
 static probe_hash hashes[OP_COUNT] = {
     { "load", 2166136261u }, { "store/ldf/stf", 2166136261u }, { "from_double", 2166136261u },
     { "load_short", 2166136261u }, { "rnd", 2166136261u }, { "add", 2166136261u }, { "sub", 2166136261u },
     { "mul", 2166136261u }, { "div", 2166136261u }, { "neg/abs", 2166136261u }, { "cmp", 2166136261u },
     { "fix", 2166136261u }, { "addi", 2166136261u }, { "ldi", 2166136261u }, { "to_float", 2166136261u },
+    { "ldf(any float)", 2166136261u }, { "from_double(any)", 2166136261u },
 };
 
 static uint64_t rng_state = 0x9E3779B97F4A7C15ull;
@@ -85,6 +86,8 @@ static double double_operand(void) {
     }
 }
 
+static long inline_mismatches;
+
 int main(int argc, char** argv) {
     long iterations = argc > 1 ? strtol(argv[1], NULL, 10) : 2000000;
     if (iterations <= 0) {
@@ -115,11 +118,61 @@ int main(int argc, char** argv) {
         mix_reg(OP_ADDI, c3x_addi(a, b));
         mix_reg(OP_LDI, c3x_ldi(a, (int32_t)next32()));
         {
+            /* Any float and any double, bit pattern by bit pattern (finite: tiny, huge, denormal, zero of
+               either sign), through the conversions and back. */
+            uint32_t fbits = next32();
+            uint64_t dbits = (uint64_t)next32() << 32 | next32();
+            float f;
+            double d;
+            c3x_f32_t value;
+            if ((fbits & 0x7f800000u) == 0x7f800000u) fbits &= ~0x40000000u;
+            if ((dbits & 0x7ff0000000000000ull) == 0x7ff0000000000000ull) dbits &= ~0x4000000000000000ull;
+            if (next32() % 8 == 0) fbits &= 0x807fffffu; /* denormals */
+            if (next32() % 8 == 0) dbits &= 0x800fffffffffffffull;
+            memcpy(&f, &fbits, sizeof f);
+            memcpy(&d, &dbits, sizeof d);
+            value.value = f;
+            const c3x_reg_t r = c3x_ldf(value);
+#ifndef C3X_USE_HOST_FLOAT
+            /* The inlined LDF the game uses (c3x_float.h) must be the exported one, bit for bit. */
+            if (c3x_ldf_inline(value).bits != r.bits && inline_mismatches++ < 4) {
+                fprintf(stderr, "c3x_ldf_inline differs for float bits %08x\n", fbits);
+            }
+            {
+                const c3x_f32_t stored_a = c3x_stf(a);
+                if (c3x_ldf_inline(stored_a).bits != c3x_ldf(stored_a).bits && inline_mismatches++ < 4) {
+                    fprintf(stderr, "c3x_ldf_inline differs for a stored register\n");
+                }
+            }
+#endif
+            mix_reg(OP_RAW_FLOAT, r);
+            mix32(OP_RAW_FLOAT, (uint32_t)c3x_fix(r));
+            {
+                const float back = c3x_to_float(r);
+                uint32_t bits;
+                memcpy(&bits, &back, sizeof bits);
+                mix32(OP_RAW_FLOAT, bits);
+            }
+            {
+                const c3x_f32_t stored = c3x_stf(r);
+                uint32_t bits;
+                memcpy(&bits, &stored.value, sizeof bits);
+                mix32(OP_RAW_FLOAT, bits);
+            }
+            const c3x_reg_t rd = c3x_from_double(d);
+            mix_reg(OP_RAW_DOUBLE, rd);
+            mix32(OP_RAW_DOUBLE, (uint32_t)c3x_fix(rd));
+        }
+        {
             const float f = c3x_to_float(a);
             uint32_t bits;
             memcpy(&bits, &f, sizeof bits);
             mix32(OP_FLOAT, bits);
         }
+    }
+    if (inline_mismatches) {
+        fprintf(stderr, "c3x-probe: c3x_ldf_inline differs from c3x_ldf %ld times\n", inline_mismatches);
+        return 1;
     }
     printf("c3x-probe iterations=%ld\n", iterations);
     for (int op = 0; op < OP_COUNT; ++op) {
