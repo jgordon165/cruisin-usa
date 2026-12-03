@@ -744,7 +744,12 @@ ENTER2:
     } else {
         NFRAMES = FRAMRATE + 1;
         if (INFRAMES > NFRAMES) {
-            fprintf(stderr, "Frame overrun: elapsed %d ticks, expected %d\n", INFRAMES, NFRAMES);
+            /* The first few, then one line per 1000: a slow host overruns most frames and drowned its log. */
+            static unsigned overruns;
+            ++overruns;
+            if (overruns <= 5 || overruns % 1000 == 0) {
+                fprintf(stderr, "Frame overrun %u: elapsed %d ticks, expected %d\n", overruns, INFRAMES, NFRAMES);
+            }
         }
     }
     INFRAMES = 0; // CLEAR INTERRUPT COUNTER

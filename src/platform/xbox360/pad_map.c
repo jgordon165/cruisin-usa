@@ -79,6 +79,7 @@ x360_cabinet x360_pad_map(x360_pad_state* state, const x360_pad_settings* settin
     if ((buttons & (X360_BACK | X360_START)) == (X360_BACK | X360_START) && (pressed & (X360_BACK | X360_START))) {
         out.menu = 1;
     }
+#ifdef CRUSN_X360_COIN_DOOR
     if ((released & X360_BACK) && !state->back_chorded) {
         state->coin_frames = COIN_FRAMES;
     }
@@ -87,14 +88,19 @@ x360_cabinet x360_pad_map(x360_pad_state* state, const x360_pad_settings* settin
         out.switch1 &= ~(uint32_t)SW_COIN1;
     }
 
+#else
+    (void)released;
+#endif
     if (back) {
-        /* Back is the modifier of the coin door's switches; nothing else reaches the game while it's held. */
+        /* Back is a modifier (the menu's, and the coin door's); nothing else reaches the game while it's held. */
+#ifdef CRUSN_X360_COIN_DOOR
         if (buttons & X360_Y) {
             out.switch1 &= ~(uint32_t)SW_DIAG;
         }
         if (buttons & X360_X) {
             out.switch1 &= ~(uint32_t)SW_COINSRV;
         }
+#endif
         state->stick_direction = 0;
         state->last_digital = 0;
         return out;

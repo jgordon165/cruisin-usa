@@ -7,9 +7,12 @@
  *   right / left trigger  gas / brake
  *   RB / LB, D-pad up / down  shift up / down (the four gears, as the desktop's 1-4 keys)
  *   X Y B               view 1, 2, 3       A  radio
- *   Start               start              Back (on release)  coin
- *   Back + Y            test switch        Back + X  service credit
+ *   Start               start
  *   Back + Start        the frontend's menu (the Guide button is XAM's)
+ *
+ * The coin door (Back: coin, Back + Y: test switch, Back + X: service credit) is built only with
+ * CRUSN_X360_COIN_DOOR: the port hasn't translated what they reach yet (COIN1, SERV_COIN in src/game/coin.c are
+ * UNIMPL, and the game stops), so the frontend keeps the cabinet on free play. The desktop maps none of them.
  */
 #ifndef CRUSN_X360_PAD_MAP_H
 #define CRUSN_X360_PAD_MAP_H
