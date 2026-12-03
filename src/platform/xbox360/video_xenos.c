@@ -3,9 +3,9 @@
  *   the screen texture's quad, then the text, into eDRAM
  *   xsdk_gpu_resolve into the front buffer (eDRAM cleared for the next frame)
  *   xsdk_present_end (shown at a vblank)
- * as xsdk's samples do (xsdk docs/GUIDE.md, "A title's life"). Two screen textures take turns: with two front
- * buffers, the frame that last drew a texture is off screen, so the GPU is done with it when xsdk_present_begin
- * returns and the CPU may write it again (docs/GUIDE.md, "Memory the GPU reads"). */
+ * as xsdk's samples do (xsdk docs/GUIDE.md, "A title's life"). The screen textures take turns, one per front buffer
+ * (X360_FRAMES_IN_FLIGHT): the frame that last drew a texture is off screen, so the GPU is done with it when
+ * xsdk_present_begin returns and the CPU may write it again (docs/GUIDE.md, "Memory the GPU reads"). */
 #include "video_xenos.h"
 
 #include <stdbool.h>
@@ -27,11 +27,11 @@
 #include "xsdk/texture.h"
 
 enum {
-    BUFFERS = 2,
+    BUFFERS = X360_FRAMES_IN_FLIGHT,
     SWAP_INTERVAL = 1,
     /* The Guide's first opening held a frame up 2.7 s (xsdk docs/HARDWARE.md, "The Guide, milestone 37"). */
     BEGIN_TIMEOUT_MS = 5000,
-    TEXTURES = 2, /* taking turns */
+    TEXTURES = X360_FRAMES_IN_FLIGHT, /* taking turns */
     VERTEX_FLOATS = 4, /* x, y, u, v */
     VERTICES = 4,      /* a triangle strip */
     STRIDE_BYTES = VERTEX_FLOATS * 4,

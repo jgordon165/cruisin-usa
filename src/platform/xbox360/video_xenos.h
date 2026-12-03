@@ -7,10 +7,17 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* Front buffers, and so the frames the GPU may still be reading: the screen textures (video_xenos.c), the palette
+   textures and the vertex buffers (gpu_quads.c) take turns by this many. Three, not two: with two, starting a frame
+   waited for the last one to be shown at a vblank, and a race frame of ~24 ms plus that wait was three 60 Hz
+   vblanks, 20 fps; with three, the interrupt clock alone paces the game (28.5 fps), the display shows each frame
+   for two or three vblanks. */
+enum { X360_FRAMES_IN_FLIGHT = 3 };
+
 /* Opens the GPU, the display and the text; false (with the reason in the log) if any of them failed. */
 bool x360_video_open(uint32_t* width, uint32_t* height);
 void x360_video_close(void);
-/* Starts a frame: waits for a front buffer to come off screen (that paces the loop to the display). */
+/* Starts a frame: waits for a front buffer to come off screen (only when X360_FRAMES_IN_FLIGHT frames are queued). */
 bool x360_video_begin(void);
 /* Copies the screen (width x height 0xAARRGGBB words, stride words apart) into the next screen texture and draws
    it, filtered or sharp, as tall as the display at the given width:height (4:3, or the screen's own for square

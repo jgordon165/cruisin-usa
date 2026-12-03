@@ -1987,7 +1987,11 @@ static void SMOKE_STACK(OBJ* obj /*AR4*/) {
 }
 
 static void CAR_FIRE(OBJ* obj /*AR4*/) {
-    (void)obj;
+    PROC_CONTEXT* ctx;
+    PROC* proc;
+
+    MAME_ASSERT_FUNCTION_ENTRY();
+
     // asm 000042AD: 	PUSH	R0
     // asm 000042AE: 	PUSH	AR0
     // asm 000042AF: 	PUSH	AR2
@@ -1998,9 +2002,17 @@ static void CAR_FIRE(OBJ* obj /*AR4*/) {
     // asm 000042B4: 	NOP
     // asm 000042B5: 	LDI	@CAR_FIRE_ANII,AR6
     // 	;---->	BUD	MAKEPPP
+    ctx = NEW_PROC_CONTEXT();
+    ctx->BACKGRND_PLAINANI_PROC.obj = obj;
+    ctx->BACKGRND_PLAINANI_PROC.script = CAR_FIRE_ANII;
+    ctx->BACKGRND_PLAINANI_PROC.script_index = 0;
+    proc = CREATE(PLAINANI_PROC, SPAWNER_C | ANIMATION_T, ctx);
+    if (proc != NULL) {
+        obj->plink = proc;
+        obj->flags |= 1u << O_PROC_B;
+    }
     // WARNING CHECK FOR FALLTHROUGH TO NEXT FUNCTION
     TRACE_EVENT(&g_crusn_machine->trace, "function", "CAR_FIRE", 0, 0);
-    UNIMPL();
 }
 
 /* asm: SMOKE_ANI	.word	smoa,smob,smoc,smod,smoe,smof */
@@ -2056,7 +2068,10 @@ static int DC_MINIFOUNTAIN_ANI[] = {
 };
 
 static void DC_MINIFOUNTAIN(OBJ* obj /*AR4*/) {
-    (void)obj;
+    PROC_CONTEXT* ctx;
+    PROC* proc;
+
+    MAME_ASSERT_FUNCTION_ENTRY();
     // asm 000042D4: 	PUSH	R0
     // asm 000042D5: 	PUSH	AR0
     // asm 000042D6: 	PUSH	AR2
@@ -2064,12 +2079,20 @@ static void DC_MINIFOUNTAIN(OBJ* obj /*AR4*/) {
     // asm 000042D8: 	PUSH	AR6
     // asm 000042D9: 	PUSH	R2
     // asm 000042DA: 	LDI	@DC_MINIFOUNTAIN_ANII,AR6
+    ctx = NEW_PROC_CONTEXT();
+    ctx->BACKGRND_WATERANI_PROC.obj = obj;
+    ctx->BACKGRND_WATERANI_PROC.script = DC_MINIFOUNTAIN_ANII;
+    ctx->BACKGRND_WATERANI_PROC.script_index = 0;
     // asm 000042DB: 	CREATE	WATERANI_PROC,SPAWNER_C|ANIMATION_T
+    proc = CREATE(WATERANI_PROC, SPAWNER_C | ANIMATION_T, ctx);
     // asm 000042DE: 	BC	FWL1A
     // asm 000042DF: 	BU	J262
-    // WARNING CHECK FOR FALLTHROUGH TO NEXT FUNCTION
+    if (proc != NULL) { /* J262, in WATERFALL */
+        obj->plink = proc;
+        obj->flags |= 1u << O_PROC_B;
+    }
+    /* FWL1A, in WATERFALL: the pops and RETS */
     TRACE_EVENT(&g_crusn_machine->trace, "function", "DC_MINIFOUNTAIN", 0, 0);
-    UNIMPL();
 }
 
 /* asm: DC_FOUNTAIN_ANII	.word	DC_FOUNTAIN_ANI */
@@ -2086,7 +2109,10 @@ static int DC_FOUNTAIN_ANI[] = {
 };
 
 static void DC_FOUNTAIN(OBJ* obj /*AR4*/) {
-    (void)obj;
+    PROC_CONTEXT* ctx;
+    PROC* proc;
+
+    MAME_ASSERT_FUNCTION_ENTRY();
     // asm 000042E7: 	PUSH	R0
     // asm 000042E8: 	PUSH	AR0
     // asm 000042E9: 	PUSH	AR2
@@ -2094,12 +2120,20 @@ static void DC_FOUNTAIN(OBJ* obj /*AR4*/) {
     // asm 000042EB: 	PUSH	AR6
     // asm 000042EC: 	PUSH	R2
     // asm 000042ED: 	LDI	@DC_FOUNTAIN_ANII,AR6
+    ctx = NEW_PROC_CONTEXT();
+    ctx->BACKGRND_WATERANI_PROC.obj = obj;
+    ctx->BACKGRND_WATERANI_PROC.script = DC_FOUNTAIN_ANII;
+    ctx->BACKGRND_WATERANI_PROC.script_index = 0;
     // asm 000042EE: 	CREATE	WATERANI_PROC,SPAWNER_C|ANIMATION_T
+    proc = CREATE(WATERANI_PROC, SPAWNER_C | ANIMATION_T, ctx);
     // asm 000042F1: 	BC	FWL1A
     // asm 000042F2: 	BU	J262
-    // WARNING CHECK FOR FALLTHROUGH TO NEXT FUNCTION
+    if (proc != NULL) { /* J262, in WATERFALL */
+        obj->plink = proc;
+        obj->flags |= 1u << O_PROC_B;
+    }
+    /* FWL1A, in WATERFALL: the pops and RETS */
     TRACE_EVENT(&g_crusn_machine->trace, "function", "DC_FOUNTAIN", 0, 0);
-    UNIMPL();
 }
 
 // *----------------------------------------------------------------------------
@@ -2639,7 +2673,10 @@ PLAINANI_LP_SLOW:
 
 // *----------------------------------------------------------------------------
 static void FLAGWAVE_TALL(OBJ* obj /*AR4*/) {
-    (void)obj;
+    PROC_CONTEXT* ctx;
+    PROC* proc;
+    int script_index;
+
     // asm 000043DC: 	PUSH	R0
     // asm 000043DD: 	PUSH	AR0
     // asm 000043DE: 	PUSH	AR2
@@ -2650,15 +2687,25 @@ static void FLAGWAVE_TALL(OBJ* obj /*AR4*/) {
     // asm 000043E3: 	LDI	*+AR4(OFLAGS),R0
     // asm 000043E4: 	ANDN	O_1PAL,R0
     // asm 000043E5: 	STI	R0,*+AR4(OFLAGS)
+    obj->flags &= ~O_1PAL;
     // asm 000043E6: 	RANDN	7
+    script_index = RANDU0(7);
     // asm 000043E8: 	LDI	AR6,AR5
     // asm 000043E9: 	ADDI	R0,AR5
+    ctx = NEW_PROC_CONTEXT();
+    ctx->BACKGRND_PLAINANI_PROC.obj = obj;
+    ctx->BACKGRND_PLAINANI_PROC.script = FLAGANITALLI;
+    ctx->BACKGRND_PLAINANI_PROC.script_index = script_index;
     // asm 000043EA: 	CREATE	PLAINANI_LP,SPAWNER_C|ANIMATION_T
+    proc = CREATE(PLAINANI_PROC, SPAWNER_C | ANIMATION_T, ctx);
     // asm 000043ED: 	BC	FWL1
     // asm 000043EE: 	BU	J2
-    // WARNING CHECK FOR FALLTHROUGH TO NEXT FUNCTION
+    if (proc != NULL) { /* J2, in FLAGWAVE */
+        obj->plink = proc;
+        obj->flags |= 1u << O_PROC_B;
+    }
+    /* FWL1, in FLAGWAVE: the pops and RETS */
     TRACE_EVENT(&g_crusn_machine->trace, "function", "FLAGWAVE_TALL", 0, 0);
-    UNIMPL();
 }
 
 // *----------------------------------------------------------------------------

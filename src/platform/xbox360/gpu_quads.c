@@ -6,12 +6,15 @@
  *                       when DECOMPRESS reports them (crusn_waveram_take_written) and, as a safety net, when a
  *                       rolling check finds them changed (CHECK_ROWS a frame, against a shadow of what was copied).
  *                       The game writes textures while loading, so a copy waits for the GPU to finish first.
- *   colour RAM          one of two 256x128 A8R8G8B8 textures, taking turns, converted when colour RAM changes
- *   the quads           one of two vertex buffers, taking turns: four vertices a quad, each carrying the whole
- *                       quad (shaders/quad.vert); 16-bit indices, two triangles a quad, in chunks of CHUNK_QUADS
- * With two front buffers the frame that used a palette or vertex buffer last is off screen by the time
- * x360_video_begin returns (video_xenos.c), so the GPU is done with it. */
+ *   colour RAM          one 256x128 A8R8G8B8 texture per frame in flight, taking turns, converted when colour RAM
+ *                       changes
+ *   the quads           one vertex buffer per frame in flight, taking turns: four vertices a quad, each carrying
+ *                       the whole quad (shaders/quad.vert); 16-bit indices, two triangles a quad, in chunks of
+ *                       CHUNK_QUADS
+ * With one per front buffer (X360_FRAMES_IN_FLIGHT, video_xenos.h) the frame that used a palette or vertex buffer
+ * last is off screen by the time x360_video_begin returns (video_xenos.c), so the GPU is done with it. */
 #include "gpu_quads.h"
+#include "video_xenos.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -31,7 +34,7 @@
 #include "xsdk/texture.h"
 
 enum {
-    TURNS = 2,
+    TURNS = X360_FRAMES_IN_FLIGHT,
     VERTEX_FLOATS = 24, /* position 4, corners' x y 8, their u v 8, parameters 4 */
     VERTEX_BYTES = VERTEX_FLOATS * 4,
     MAX_QUADS = CRUSN_DL_MAX_QUADS + 1, /* and the clear */
@@ -145,8 +148,11 @@ bool x360_gpu_open(void) {
     g.row_staging = malloc(X360_TEXELS_SIDE);
     g.palette_staging = malloc(X360_PALETTE_WIDTH * X360_PALETTE_ROWS * 4u);
     g.colorram_seen = malloc(CRUSN_COLORRAM_WORDS * sizeof(u32));
-    if (!g.vertices[0] || !g.vertices[1] || !g.indices || !g.shadow || !g.row_staging || !g.palette_staging ||
-        !g.colorram_seen) {
+    bool vertices_ok = true;
+    for (int i = 0; i < TURNS; ++i) {
+        vertices_ok = vertices_ok && g.vertices[i] != NULL;
+    }
+    if (!vertices_ok || !g.indices || !g.shadow || !g.row_staging || !g.palette_staging || !g.colorram_seen) {
         xsdk_log_write("gpu: out of memory");
         x360_gpu_close();
         return false;
