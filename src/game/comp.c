@@ -1,5 +1,8 @@
 #include "comp.h"
 #include "../portable/port.h"
+#ifdef CRUISN_PORTABLE
+#include "../portable/display_list.h"
+#endif
 #include "c30.h"
 #include "globals.h"
 #include "macs.h"
@@ -297,6 +300,10 @@ WVWRLP2:
     PACIFY_COUNT += 64;
 
     state->bufcnt = 0;
+#ifdef CRUISN_PORTABLE
+    /* A host keeping a copy of the textures (display_list.h) copies these words again. */
+    crusn_waveram_written((size_t)((s32*)state->dest_addr - crusn_waveram), 128);
+#endif
     for (int i = 0; i < 64; ++i) {
         u32 packed_word = (u32)LINEBUFFER[i];
         *state->dest_addr++ = packed_word & 0xffffu;

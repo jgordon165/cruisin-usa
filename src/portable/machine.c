@@ -1,4 +1,5 @@
 #include "machine.h"
+#include "display_list.h"
 #include "rom.h"
 
 #include <assert.h>
@@ -29,6 +30,13 @@ u32* crusn_machine_render_page(const crusn_machine* machine, int page_index) {
 }
 
 void crusn_machine_mirror_screen_write(crusn_machine* machine, size_t offset, u32 value) {
+    if (crusn_display_list_active()) {
+        const size_t page = offset / CRUSN_SCREEN_WORDS, pixel = offset % CRUSN_SCREEN_WORDS;
+        if (page < CRUSN_SCREEN_PAGES) {
+            crusn_display_list_pixel((int)page, (int)(pixel % CRUSN_SCREEN_WIDTH) + crusn_render_x_offset(machine),
+                (int)(pixel / CRUSN_SCREEN_WIDTH), value);
+        }
+    }
     if (machine->wide_screen_words == NULL) return;
     size_t page = offset / CRUSN_SCREEN_WORDS;
     size_t pixel = offset % CRUSN_SCREEN_WORDS;
@@ -38,19 +46,26 @@ void crusn_machine_mirror_screen_write(crusn_machine* machine, size_t offset, u3
         pixel % CRUSN_SCREEN_WIDTH + crusn_render_x_offset(machine)] = value;
 }
 
-void crusn_machine_extend_screen_fill(crusn_machine* machine, word_addr_t address,
-                                      u32 color, u32 count_minus_one) {
-    if (machine->wide_screen_words == NULL) return;
+int crusn_machine_extend_screen_fill(crusn_machine* machine, word_addr_t address,
+                                     u32 color, u32 count_minus_one) {
     /* Only full-page fills extend into the new margins. Partial writes retain
        the hardware's 512-pixel addressing and are mirrored individually. */
-    if (address < machine->memory.screen.base) return;
+    if (address < machine->memory.screen.base) return 0;
     size_t offset = address - machine->memory.screen.base;
     if (offset % CRUSN_SCREEN_WORDS != 0 || offset / CRUSN_SCREEN_WORDS >= CRUSN_SCREEN_PAGES ||
-        count_minus_one < CRUSN_SCREEN_WIDTH * CRUSN_SCREEN_HEIGHT - 1) return;
+        count_minus_one < CRUSN_SCREEN_WIDTH * CRUSN_SCREEN_HEIGHT - 1) return 0;
+    if (crusn_display_list_active()) {
+        /* The game's clear: the page's list starts again, and the fill's words needn't be written (the host draws
+           the page from the list, display_list.h). */
+        crusn_display_list_clear((int)(offset / CRUSN_SCREEN_WORDS), color);
+        return 1;
+    }
+    if (machine->wide_screen_words == NULL) return 0;
     u32* pixels = crusn_machine_render_page(machine, (int)(offset / CRUSN_SCREEN_WORDS));
     for (size_t i = 0; i < (size_t)crusn_render_width(machine) * CRUSN_SCREEN_HEIGHT; ++i) {
         pixels[i] = color;
     }
+    return 0;
 }
 
 crusn_machine* g_crusn_machine = NULL;
@@ -285,6 +300,9 @@ void crusn_machine_clear_screen_page(crusn_machine* machine, int page_index) {
     screen_page_words = crusn_machine_screen_page(machine, page_index);
     assert(screen_page_words != NULL);
 
+    if (crusn_display_list_active()) {
+        crusn_display_list_clear(page_index, 0);
+    }
     visible_words = (size_t)CRUSN_SCREEN_WIDTH * (size_t)CRUSN_SCREEN_HEIGHT;
     memset(screen_page_words, 0, visible_words * sizeof(*screen_page_words));
     if (machine->wide_screen_words != NULL) {

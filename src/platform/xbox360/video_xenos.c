@@ -51,7 +51,7 @@ static const XsdkVertexElement layout[] = {
 static struct {
     bool gpu, present, text, shaders;
     uint32_t width, height, address;
-    XsdkShader vertex, pixel;
+    XsdkShader vertex, pixel, overlay;
     XsdkSamplerState smooth, sharp;
     XsdkTexture textures[TEXTURES];
     uint32_t next, quad_width, quad_height;
@@ -92,6 +92,9 @@ bool x360_video_open(uint32_t* width, uint32_t* height) {
     status = xsdk_shader_load(&v.vertex, blit_vert.container, blit_vert.container_bytes);
     if (NT_SUCCESS(status)) {
         status = xsdk_shader_load(&v.pixel, blit_frag.container, blit_frag.container_bytes);
+    }
+    if (NT_SUCCESS(status)) {
+        status = xsdk_shader_load(&v.overlay, overlay_frag.container, overlay_frag.container_bytes);
     }
     if (NT_SUCCESS(status)) {
         status = xsdk_shader_set_vertex_layout(
@@ -143,6 +146,7 @@ void x360_video_close(void) {
     if (v.shaders) {
         xsdk_shader_free(&v.vertex);
         xsdk_shader_free(&v.pixel);
+        xsdk_shader_free(&v.overlay);
     }
     if (v.text) {
         xsdk_text_close();
@@ -187,8 +191,8 @@ static void fit_quad(uint32_t width, uint32_t height, float aspect) {
     v.quad_aspect = aspect;
 }
 
-void x360_video_screen(const uint32_t* pixels, uint32_t width, uint32_t height, uint32_t stride, bool smooth,
-    float aspect) {
+static void draw_screen(const uint32_t* pixels, uint32_t width, uint32_t height, uint32_t stride, bool smooth,
+    float aspect, bool overlay) {
     if (!width || !height || width > TEXTURE_WIDTH || height > TEXTURE_HEIGHT) {
         return;
     }
@@ -200,12 +204,26 @@ void x360_video_screen(const uint32_t* pixels, uint32_t width, uint32_t height, 
     }
     xsdk_texture_upload_rows(texture, 0, 0, height, v.staging, TEXTURE_WIDTH * 4);
     xsdk_gpu_invalidate(texture->address, texture->size_bytes);
-    xsdk_gpu_set_shaders(&v.vertex, &v.pixel);
+    xsdk_gpu_set_shaders(&v.vertex, overlay ? &v.overlay : &v.pixel);
     xsdk_built_shader_set_literals(&blit_vert);
-    xsdk_built_shader_set_literals(&blit_frag);
-    xsdk_gpu_set_texture(BLIT_FRAG_SAMPLER_0_0, texture, smooth ? &v.smooth : &v.sharp);
+    if (overlay) {
+        xsdk_built_shader_set_literals(&overlay_frag);
+        xsdk_gpu_set_texture(OVERLAY_FRAG_SAMPLER_0_0, texture, &v.sharp);
+    } else {
+        xsdk_built_shader_set_literals(&blit_frag);
+        xsdk_gpu_set_texture(BLIT_FRAG_SAMPLER_0_0, texture, smooth ? &v.smooth : &v.sharp);
+    }
     xsdk_gpu_set_vertices(0, xsdk_gpu_address(v.quads), QUAD_BYTES);
     xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_STRIP, VERTICES);
+}
+
+void x360_video_screen(const uint32_t* pixels, uint32_t width, uint32_t height, uint32_t stride, bool smooth,
+    float aspect) {
+    draw_screen(pixels, width, height, stride, smooth, aspect, false);
+}
+
+void x360_video_overlay(const uint32_t* pixels, uint32_t width, uint32_t height, uint32_t stride, float aspect) {
+    draw_screen(pixels, width, height, stride, false, aspect, true);
 }
 
 void x360_video_text(int32_t x, int32_t y, uint32_t scale, uint32_t argb, const char* utf8) {

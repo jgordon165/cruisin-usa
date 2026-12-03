@@ -5,8 +5,8 @@ name: Xbox 360 build
 #   xex          xsdk and its toolchain (cached), then default.xex built and packaged; the package is uploaded as
 #                an artifact. It holds no ROM data, as the desktop packages don't.
 #   rom-parity   only when CRUSN_ROMS_REPO is set (below): the game itself, from your ROM set, on both byte orders:
-#                the same screen hash every second of the attract mode (original and widescreen), and the same
-#                DCS sound board output
+#                the same screen hash every second of the attract mode (original and widescreen), the same
+#                DCS sound board output; and the GPU renderer's frames (its shader's C twin) against the CPU's
 #
 # rom-parity needs, in Settings > Secrets and variables > Actions:
 #   variable CRUSN_ROMS_REPO   a PRIVATE repository with crusnusa.zip (version 4.5) at its root
@@ -15,11 +15,11 @@ on:
   push:
     branches: ['**'] # not tags: a release tag runs this through xbox360-release.yml
     paths: ['src/**', 'lib/**', 'cmake/**', 'CMakeLists.txt', 'tools/c3x_probe.c', 'tools/rom_lane_probe.c',
-            'tools/x360_pad_test.c', 'tools/game_probe.c', 'tools/dcs_*', 'scripts/setup_xsdk.py', 'scripts/build_xbox360.py',
+            'tools/x360_pad_test.c', 'tools/game_probe.c', 'tools/dcs_*', 'tools/gpu_quad_test.c', 'tools/compare_pages.py', 'tools/probe_host_stubs.c', 'scripts/setup_xsdk.py', 'scripts/build_xbox360.py',
             '.github/workflows/xbox360.yml']
   pull_request:
     paths: ['src/**', 'lib/**', 'cmake/**', 'CMakeLists.txt', 'tools/c3x_probe.c', 'tools/rom_lane_probe.c',
-            'tools/x360_pad_test.c', 'tools/game_probe.c', 'tools/dcs_*', 'scripts/setup_xsdk.py', 'scripts/build_xbox360.py',
+            'tools/x360_pad_test.c', 'tools/game_probe.c', 'tools/dcs_*', 'tools/gpu_quad_test.c', 'tools/compare_pages.py', 'tools/probe_host_stubs.c', 'scripts/setup_xsdk.py', 'scripts/build_xbox360.py',
             '.github/workflows/xbox360.yml']
   workflow_dispatch:
   workflow_call:
@@ -163,6 +163,17 @@ jobs:
             echo "== ${mode:-original}: $(wc -l < le.txt) screens"; tail -3 le.txt
             diff le.txt be.txt
           done
+      - name: The GPU renderer's frames against the CPU's (its shader's C twin, from the display list)
+        run: |
+          set -e
+          # A title screen (2D: every pixel) and race frames (3D: all but where neighbouring quads meet on a slant).
+          for t in 300 1000 2000; do
+            build/le/game-probe $t --page-at $t cpu-$t.bin > /dev/null
+            build/le/game-probe $t --gpu --page-at $t gpu-$t.bin > /dev/null
+          done
+          python3 tools/compare_pages.py cpu-300.bin gpu-300.bin --min 99.9
+          python3 tools/compare_pages.py cpu-1000.bin gpu-1000.bin --min 98
+          python3 tools/compare_pages.py cpu-2000.bin gpu-2000.bin --min 98
       - name: Remove the ROM set
         if: always()
         run: rm -rf roms
