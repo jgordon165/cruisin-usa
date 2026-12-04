@@ -325,6 +325,19 @@ int main(int argc, char** argv) {
         if (getenv("PROBE_WAVE") && getenv("PROBE_WAVE_FROM") && tick >= atoi(getenv("PROBE_WAVE_FROM"))
             && (!getenv("PROBE_WAVE_TO") || tick < atoi(getenv("PROBE_WAVE_TO"))))
             BONUS_WAVE = atoi(getenv("PROBE_WAVE"));
+        /* PROBE_RACE=n (0 Golden Gate Park .. 13 Washington DC) from PROBE_RACE_FROM to PROBE_RACE_TO: the track
+           select's choice held at n, so the first race is that leg, as when a player picks it (TRACKSEL). */
+        if (getenv("PROBE_RACE") && getenv("PROBE_RACE_FROM") && tick >= atoi(getenv("PROBE_RACE_FROM"))
+            && (!getenv("PROBE_RACE_TO") || tick < atoi(getenv("PROBE_RACE_TO")))) {
+            extern int CHOSEN_RACE;
+            CHOSEN_RACE = atoi(getenv("PROBE_RACE"));
+            /* PROBE_USA=1: coast to coast from that leg, as a player buying into a game under way (TRACKSEL's
+               BOUGHRAU), so the next legs load at each finish line as they do from Golden Gate Park. */
+            if (getenv("PROBE_USA")) {
+                extern int RACE_MODE;
+                RACE_MODE = RM_USA;
+            }
+        }
         if (getenv("PROBE_FIRST")) {
             POSITION = 1;
             if (_countdown > 0 && _countdown < 20) _countdown = 20;
