@@ -385,10 +385,20 @@ extern "C" int16_t dcs_board_next_sample(dcs_board* board)
     if (board == nullptr || gBoard != &board->state)
         return 0;
     while (gBoard->output.empty()) {
-        if (gBoard->autobuffer && gBoard->cyclesUntilDma <= 0)
+        if (!gBoard->autobuffer) {
+            /* Output DMA off (ConfigureAutobuffer): the board's DAC gets nothing and plays silence while its CPU
+               runs on. Running the CPU until DMA came back instead could wait forever when the sound program
+               waits for the game's next command, which the game can't send while the audio thread holds the
+               lock around this call (audio_xenos.c, sdl_audio.c): the Xbox 360 froze at a leg change. */
+            RunCycles(kCyclesPerSample);
+            if (gBoard->output.empty())
+                return 0;
+            break;
+        }
+        if (gBoard->cyclesUntilDma <= 0)
             TransferHalfBuffer();
         else
-            RunCycles(gBoard->autobuffer ? gBoard->cyclesUntilDma : kCyclesPerSample);
+            RunCycles(gBoard->cyclesUntilDma);
     }
     const int16_t sample = gBoard->output.front();
     gBoard->output.pop_front();
