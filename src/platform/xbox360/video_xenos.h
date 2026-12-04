@@ -29,5 +29,10 @@ void x360_video_overlay(const uint32_t* pixels, uint32_t width, uint32_t height,
 void x360_video_text(int32_t x, int32_t y, uint32_t scale, uint32_t argb, const char* utf8);
 /* Ends the frame: shows it at the next vblank; the next frame starts on clear_argb. */
 void x360_video_end(uint32_t clear_argb);
+/* The same, but the next frame starts on this one: the GPU renderer's pages that the game draws on without a clear
+   (gpu_quads.h), whose gaps between quads show the frame before, as the board's do. */
+void x360_video_end_keeping(void);
+/* Whether the frame now begun starts on the last one (x360_video_end_keeping), not a clear. */
+bool x360_video_last_frame_kept(void);
 
 #endif

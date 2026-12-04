@@ -271,21 +271,26 @@ static void draw_overlay(const crusn_dl_page* page) {
     x360_video_overlay(g.pixels, (uint32_t)width, CRUSN_SCREEN_HEIGHT, (uint32_t)width, screen_aspect());
 }
 
-static void draw_game_screen(void) {
+/* Whether it drew with the GPU renderer, whose frames can stay for the next (x360_video_end_keeping). */
+static bool draw_game_screen(void) {
     const int width = crusn_render_width(&g.machine);
     const uint64_t start = now_us();
     if (crusn_display_list_active()) {
         const crusn_dl_page* page = crusn_display_list_page(g.machine.display_page_index);
-        x360_gpu_draw(&g.machine, page, g.display_width, g.display_height, screen_aspect());
+        x360_gpu_draw(&g.machine, page, g.display_width, g.display_height, screen_aspect(),
+            page->unerased && x360_video_last_frame_kept());
         if (page->overlay_pixels) {
             draw_overlay(page);
         }
+        g_perf.decode_us += now_us() - start;
+        return true;
     } else {
         crusn_machine_decode_screen_argb8888(&g.machine, g.pixels, (size_t)width * sizeof(u32));
         x360_video_screen(g.pixels, (uint32_t)width, CRUSN_SCREEN_HEIGHT, (uint32_t)width, !g_settings.sharp,
             screen_aspect());
     }
     g_perf.decode_us += now_us() - start;
+    return false;
 }
 
 /* The GPU renderer on (the display list, gpu_quads.c) or the CPU's; back to the CPU's if the GPU's can't open. */
@@ -314,11 +319,17 @@ void crusn_yield_display_interrupt(void) {
         return;
     }
     g_perf.present_us += now_us() - start;
-    draw_game_screen();
+    const bool gpu = draw_game_screen();
     if (!x360_input_connected()) {
         x360_video_text(40, 660, 1, GOLD, "Connect controller 1 to continue.");
+        x360_video_end(BLACK);
+    } else if (gpu) {
+        /* The board's page keeps what was drawn on it: kept here too, for the frames the game draws without a clear
+           (the infinity sky, tunnels); the next frame's clear quad covers it on the others. */
+        x360_video_end_keeping();
+    } else {
+        x360_video_end(BLACK);
     }
-    x360_video_end(BLACK);
     g_perf.presents++;
 }
 

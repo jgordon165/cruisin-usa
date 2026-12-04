@@ -80,12 +80,19 @@ void crusn_display_list_quad(int page_index, const crusn_dl_quad* quad) {
 void crusn_display_list_clear(int page_index, u32 value) {
     crusn_dl_page* page = page_at(page_index);
     page->clear_value = value;
+    page->unerased = 0;
     page->quad_count = 0;
     page->dropped = 0;
     if (page->overlay_pixels) {
         memset(page->overlay_written, 0, (size_t)g_dl.render_width * CRUSN_SCREEN_HEIGHT);
         page->overlay_pixels = 0;
     }
+}
+
+void crusn_display_list_restart_unerased(int page_index) {
+    crusn_dl_page* page = page_at(page_index);
+    crusn_display_list_clear(page_index, page->clear_value);
+    page->unerased = 1;
 }
 
 void crusn_display_list_pixel(int page_index, int x, int y, u32 value) {

@@ -43,6 +43,9 @@ typedef struct crusn_dl_page {
     u32* overlay;             /* render width x 400, the pixels written outside quads; NULL until there is one */
     uint8_t* overlay_written; /* 1 where overlay holds a pixel */
     uint32_t overlay_pixels;  /* how many, since the page was cleared */
+    int unerased;             /* the list started again without the game's clear (crusn_machine_restart_unerased_page):
+                                 the page still holds its earlier frames under this one, so a renderer keeps the last
+                                 frame it drew instead of filling with clear_value */
 } crusn_dl_page;
 
 /* On or off; off frees the lists. Takes the render width (crusn_render_width) for the overlay. */
@@ -56,6 +59,8 @@ void crusn_display_list_take_stats(uint32_t* quads, uint32_t* dropped, uint32_t*
 /* Called by the machine when the list is on (output.c, machine.c, memory.c). */
 void crusn_display_list_quad(int page_index, const crusn_dl_quad* quad);
 void crusn_display_list_clear(int page_index, u32 value);
+/* The list starts again without a clear: the page keeps clear_value and is marked unerased (crusn_dl_page). */
+void crusn_display_list_restart_unerased(int page_index);
 /* x in the render width's columns (the board's x plus crusn_render_x_offset), y 0..399. */
 void crusn_display_list_pixel(int page_index, int x, int y, u32 value);
 
