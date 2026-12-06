@@ -29,10 +29,14 @@ void x360_video_overlay(const uint32_t* pixels, uint32_t width, uint32_t height,
 void x360_video_text(int32_t x, int32_t y, uint32_t scale, uint32_t argb, const char* utf8);
 /* Ends the frame: shows it at the next vblank; the next frame starts on clear_argb. */
 void x360_video_end(uint32_t clear_argb);
-/* The same, but the next frame starts on this one: the GPU renderer's pages that the game draws on without a clear
-   (gpu_quads.h), whose gaps between quads show the frame before, as the board's do. */
-void x360_video_end_keeping(void);
-/* Whether the frame now begun starts on the last one (x360_video_end_keeping), not a clear. */
-bool x360_video_last_frame_kept(void);
+/* The GPU renderer's frame at the board's own size, width x height, so its quads cover the page as the board's do
+   (scaled up, the slivers between neighbouring quads would show as seams): the target for x360_gpu_draw, with the
+   board's width and height and the aspect width:height. Returns whether it still holds the last such frame: on a page
+   the game draws without a clear (crusn_dl_page.unerased), its few pixels no quad covers then show that frame, as
+   the board's do. */
+bool x360_video_native_begin(uint32_t width, uint32_t height);
+/* Ends that pass: the frame scaled up into the display's game rectangle (width:height aspect, as tall as the display),
+   smooth or sharp, and the display's target set again for the draws after. */
+void x360_video_native_end(bool smooth, float aspect);
 
 #endif

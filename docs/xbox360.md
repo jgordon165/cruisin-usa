@@ -144,11 +144,16 @@ the page's display list again: the list grew to its 16,384-quad cap, ~12,300 qua
 drawn again under the new one. With the infinity sky on (`MINFIN`), or inside a tunnel (`MINTUNNEL`, its walls), the
 frame covers the page, so the list starts again there too: 1,400 to 2,800 quads a race frame, with the GPU's frames
 98-99.6% the CPU rasterizer's, as before. `PROBE_QUADS=1` adds the page's quad count and `NOAERASE` to each hash line,
-which is how the tunnel's pile-up (6-8 fps on the console, 11,000-15,000 quads) was found. On those pages the board's
-earlier frames stay under the new one and fill the gaps between its polygons; at the console's resolution the slivers
-between neighbouring quads (a few pixels a frame at the board's) would show the page's fill colour as seams. So a GPU
-game frame stays in eDRAM for the next (`x360_video_end_keeping`), and a page the list started again without the
-game's clear (`unerased`) is drawn over it with no fill: the gaps show the frame before, as on the board.
+which is how the tunnel's pile-up (6-8 fps on the console, 11,000-15,000 quads) was found. 
+
+**Drawn at the board's size.** The GPU renderer draws a frame at the board's own size (512 or 712 by 400) into eDRAM
+after the display's target, then scales it up into the display's game rectangle, as the CPU renderer's frame is
+(the video setting's SMOOTH or SHARP). Drawn at 720p instead, the slivers between neighbouring quads that the
+board's rasterizer covers (all but a few pixels a frame at its size) showed as seams, and keeping the last 720p frame
+under the next to fill them showed earlier frames through. At the board's size the GPU's frames are 98-99.8% the CPU
+rasterizer's (`game-probe --gpu --page-at`). That target stays in eDRAM from frame to frame, so a page the list started
+again without the game's clear (`unerased`) is drawn over the last frame with no fill, and its few uncovered pixels show
+it, as the board's do.
 
 **Frames in flight.** The console keeps three front buffers and three GPU vertex buffers (`X360_FRAMES_IN_FLIGHT`).
 With two, a frame that took a little over one refresh (a race frame is ~18 ms of game and ~6 ms of drawing) waited for
