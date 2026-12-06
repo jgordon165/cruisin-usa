@@ -25,6 +25,7 @@
 #include "../../game/cusa.h"
 #include "../../game/globals.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,7 +46,10 @@ extern void MAINLOOP(void);
 enum {
     MAIN_HARDWARE_THREAD = 0,
     LOG_INTERVAL_US = 2000000,
-    CMOS_SAVE_INTERVAL_US = 5000000,
+    /* The audits change every second of play; a save cut short loses no more than this of them. */
+    CMOS_SAVE_INTERVAL_US = 30000000,
+    /* The CMOS writer's (cmos_writer): off the game's (MAIN_HARDWARE_THREAD) and the sound board's (audio_xenos.c). */
+    SAVE_HARDWARE_THREAD = 2,
     /* A stall (the Guide, a slow frame) runs at most this many interrupts at once, rather than seconds of them. */
     MAX_CATCH_UP_TICKS = TIKS_PER_SECOND / 4,
     MENU_REPEAT_DELAY_US = 350000,
@@ -176,7 +180,56 @@ static void load_settings(void) {
     g_settings.software = g_settings.software != 0;
 }
 
+/* save/cmos.bin is written on a thread of its own: a write to a USB stick, in place (save_bytes), took over a frame and
+ * the game's thread stalled for it every save, a dropped frame every few seconds of a race (the audits change every
+ * second). The game's thread copies the words (cmos_bytes) and hands them over; a newer copy replaces one not yet
+ * written. Settings saves and the last save wait for it first, so save_bytes never runs on two threads at once. */
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t changed;
+    pthread_t thread;
+    uint8_t* pending; /* the next copy to write, or NULL */
+    int writing, quit, started;
+} g_saver = { .lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER };
+
+static void* cmos_writer(void* unused) {
+    (void)unused;
+    xsdk_thread_move(SAVE_HARDWARE_THREAD);
+    pthread_mutex_lock(&g_saver.lock);
+    for (;;) {
+        while (!g_saver.pending && !g_saver.quit) {
+            pthread_cond_wait(&g_saver.changed, &g_saver.lock);
+        }
+        if (!g_saver.pending) {
+            break;
+        }
+        uint8_t* const bytes = g_saver.pending;
+        g_saver.pending = NULL;
+        g_saver.writing = 1;
+        pthread_mutex_unlock(&g_saver.lock);
+        if (!save_bytes(CMOS_PATH, bytes, CRUSN_CMOS_WORDS * 4u)) {
+            xsdk_log_write("save: could not write %s", CMOS_PATH);
+        }
+        free(bytes);
+        pthread_mutex_lock(&g_saver.lock);
+        g_saver.writing = 0;
+        pthread_cond_broadcast(&g_saver.changed);
+    }
+    pthread_mutex_unlock(&g_saver.lock);
+    return NULL;
+}
+
+/* Until the CMOS writer has written what it was given. */
+static void wait_for_cmos_writer(void) {
+    pthread_mutex_lock(&g_saver.lock);
+    while (g_saver.started && (g_saver.pending || g_saver.writing)) {
+        pthread_cond_wait(&g_saver.changed, &g_saver.lock);
+    }
+    pthread_mutex_unlock(&g_saver.lock);
+}
+
 static void save_settings(void) {
+    wait_for_cmos_writer();
     if (!save_bytes(SETTINGS_PATH, (const uint8_t*)&g_settings, sizeof g_settings)) {
         snprintf(g.status, sizeof g.status, "Could not save the settings in save/.");
     }
@@ -230,12 +283,41 @@ static void save_cmos_if_changed(int force) {
         bytes[4 * i + 2] = (uint8_t)(w >> 16);
         bytes[4 * i + 3] = (uint8_t)(w >> 24);
     }
-    if (save_bytes(CMOS_PATH, bytes, CRUSN_CMOS_WORDS * 4u)) {
-        memcpy(g.cmos_saved, g.machine.cmos_words, size);
-    } else {
-        xsdk_log_write("save: could not write %s", CMOS_PATH);
+    memcpy(g.cmos_saved, g.machine.cmos_words, size);
+    pthread_mutex_lock(&g_saver.lock);
+    if (!g_saver.started) {
+        g_saver.started = pthread_create(&g_saver.thread, NULL, cmos_writer, NULL) == 0;
     }
-    free(bytes);
+    if (g_saver.started) {
+        free(g_saver.pending);
+        g_saver.pending = bytes;
+        pthread_cond_broadcast(&g_saver.changed);
+        bytes = NULL;
+    }
+    pthread_mutex_unlock(&g_saver.lock);
+    if (bytes) {
+        /* No thread: written here, as before. */
+        if (!save_bytes(CMOS_PATH, bytes, CRUSN_CMOS_WORDS * 4u)) {
+            xsdk_log_write("save: could not write %s", CMOS_PATH);
+        }
+        free(bytes);
+    }
+    if (force) {
+        wait_for_cmos_writer();
+    }
+}
+
+/* The last save written, and the writer gone. */
+static void stop_cmos_writer(void) {
+    pthread_mutex_lock(&g_saver.lock);
+    const int started = g_saver.started;
+    g_saver.quit = 1;
+    pthread_cond_broadcast(&g_saver.changed);
+    pthread_mutex_unlock(&g_saver.lock);
+    if (started) {
+        pthread_join(g_saver.thread, NULL);
+        g_saver.started = 0;
+    }
 }
 
 /* --- Host services the game calls (src/portable/machine.h) --------------------------------------------------- */
@@ -659,6 +741,7 @@ int main(void) {
     }
     save_settings();
     save_cmos_if_changed(1);
+    stop_cmos_writer();
     if (g.audio) {
         portable_audio_shutdown();
     }

@@ -204,8 +204,9 @@ direct, steering inverted, stick dead zone, boot screens, save and quit.
 The cabinet's CMOS (adjustments, audits, high scores) is kept in
 `save/cmos.bin` beside `default.xex` (written beside and renamed over the old
 copy; on a drive that can't rename, such as a FAT32 USB stick, written in place), loaded before the boot code checks it
-as a real cabinet's battery-backed RAM, and saved every five seconds while it
-changes and on leaving; the menu's settings in `save/xbox360.bin`. Each is
+as a real cabinet's battery-backed RAM, and saved every 30 seconds while it
+changes (its audits do every second of play), on opening the menu and on leaving. The write runs on a thread of its
+own (`cmos_writer` in `main.c`): on the game's thread a USB stick's write stalled a frame at each save; the menu's settings in `save/xbox360.bin`. Each is
 written beside and then moved over the old one, kept as `.bak`, since Xbox
 Home can end a title without warning.
 
