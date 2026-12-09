@@ -21,6 +21,7 @@
 #include "../../portable/input.h"
 #include "../../portable/machine.h"
 #include "../../portable/rom.h"
+#include "../../portable/trace.h"
 #include "../../game/cmos.h"
 #include "../../game/cusa.h"
 #include "../../game/globals.h"
@@ -50,6 +51,11 @@ enum {
     CMOS_SAVE_INTERVAL_US = 30000000,
     /* The CMOS writer's (cmos_writer): off the game's (MAIN_HARDWARE_THREAD) and the sound board's (audio_xenos.c). */
     SAVE_HARDWARE_THREAD = 2,
+    /* The hang watchdog's (hang_watchdog), and how long the game's loop may stop before it reports. */
+    WATCHDOG_HARDWARE_THREAD = 3,
+    WATCHDOG_REPORT_AFTER_MS = 3000,
+    WATCHDOG_REPORT_EVERY_MS = 10000,
+    WATCHDOG_REPORTS = 5,
     /* A stall (the Guide, a slow frame) runs at most this many interrupts at once, rather than seconds of them. */
     MAX_CATCH_UP_TICKS = TIKS_PER_SECOND / 4,
     MENU_REPEAT_DELAY_US = 350000,
@@ -642,14 +648,75 @@ static void log_perf(uint64_t now) {
     g_perf.since_us = now;
 }
 
+/* The game's loop, counted each time round, for the hang watchdog. */
+static volatile uint32_t g_loop_progress;
+
+/* When the game's thread stops (a freeze with nothing in the log), what it and the audio thread were doing and the
+ * last translated functions the game entered (crusn_breadcrumbs, trace.h): the breadcrumb count still rising is a
+ * loop in the game, not rising a wait. xsdk can't read another thread's registers, so this is the trail instead. */
+static void* hang_watchdog(void* unused) {
+    (void)unused;
+    xsdk_thread_move(WATCHDOG_HARDWARE_THREAD);
+    uint32_t seen = g_loop_progress, reports = 0;
+    uint64_t still_since = now_us(), reported_at = 0;
+    while (!g.quit) {
+        sleep_ms(250);
+        const uint32_t progress = g_loop_progress;
+        const uint64_t now = now_us();
+        if (progress != seen || crusn_game_thread_phase == NULL ||
+            strcmp((const char*)crusn_game_thread_phase, "in the menu") == 0) {
+            seen = progress;
+            still_since = now;
+            reports = 0;
+            continue;
+        }
+        const uint64_t still_ms = (now - still_since) / 1000u;
+        if (still_ms < WATCHDOG_REPORT_AFTER_MS || reports >= WATCHDOG_REPORTS ||
+            (reports && (now - reported_at) / 1000u < WATCHDOG_REPORT_EVERY_MS)) {
+            continue;
+        }
+        reports++;
+        reported_at = now;
+        const uint32_t next = crusn_breadcrumb_next;
+        xsdk_log_write("hang: the game's loop has not moved for %u ms; game thread: %s; audio thread: %s; "
+                       "%u game functions entered so far", (unsigned)still_ms, (const char*)crusn_game_thread_phase,
+            (const char*)x360_audio_thread_phase, (unsigned)next);
+        char line[512];
+        size_t used = 0;
+        line[0] = '\0';
+        for (uint32_t i = next >= CRUSN_BREADCRUMB_COUNT ? next - CRUSN_BREADCRUMB_COUNT : 0; i < next; ++i) {
+            const char* const name = crusn_breadcrumbs[i % CRUSN_BREADCRUMB_COUNT];
+            const int wrote = snprintf(line + used, sizeof line - used, "%s%s", used ? " " : "", name ? name : "?");
+            if (wrote < 0 || (size_t)wrote >= sizeof line - used) {
+                xsdk_log_write("hang: last functions: %s", line);
+                used = 0;
+                line[0] = '\0';
+                snprintf(line, sizeof line, "%s", name ? name : "?");
+                used = strlen(line);
+            } else {
+                used += (size_t)wrote;
+            }
+        }
+        if (used) {
+            xsdk_log_write("hang: last functions: %s", line);
+        }
+    }
+    return NULL;
+}
+
 static void run(void) {
     uint64_t previous = now_us();
     uint64_t accumulator = 0; /* microseconds x TIKS_PER_SECOND: an INT0 per million */
     g_perf.since_us = previous;
+    pthread_t watchdog;
+    const int watching = pthread_create(&watchdog, NULL, hang_watchdog, NULL) == 0;
     while (!g.quit) {
         uint64_t now;
+        g_loop_progress++;
+        crusn_game_thread_phase = "reading input";
         port_handle_input();
         if (x360_input_take_menu()) {
+            crusn_game_thread_phase = "in the menu";
             run_menu();
             previous = now_us();
             accumulator = 0;
@@ -676,6 +743,7 @@ static void run(void) {
         }
         if (accumulator >= 1000000u) {
             const uint64_t start = now_us();
+            crusn_game_thread_phase = "INT0 (the game's interrupt)";
             while (accumulator >= 1000000u) {
                 /* No interrupt past a frame that's due: the board's game time, its race clock (STOPWATCH and the
                    checkpoint timer count INT0s) and its cars (moved by NFRAMES a frame) then slow together when a
@@ -695,17 +763,24 @@ static void run(void) {
            for another frame (sdl_main.c). */
         if (INFRAMES >= FRAMRATE + 1 && CLEARRDY == 0) {
             const uint64_t start = now_us();
+            crusn_game_thread_phase = "MAINLOOP (the game's processes)";
             MAINLOOP();
             g_perf.mainloop_us += now_us() - start;
             g_perf.frames++;
+            crusn_game_thread_phase = "drawing and presenting the frame";
             crusn_yield_display_interrupt();
         } else {
+            crusn_game_thread_phase = "waiting for the next tick";
             sleep_ms(1);
         }
+        crusn_game_thread_phase = "saving and logging";
         save_cmos_if_changed(0);
         if (now - g_perf.since_us >= LOG_INTERVAL_US) {
             log_perf(now);
         }
+    }
+    if (watching) {
+        pthread_join(watchdog, NULL);
     }
 }
 

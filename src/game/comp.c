@@ -189,7 +189,8 @@ MULTIWORD:;
     int bits_in_first = 32 - state->bit_addr;
     int bits_in_second = state->current_code_bits - bits_in_first;
     u32 second_word = *state->source_addr;
-    u32 part2 = (u32)((second_word >> (32 - bits_in_second)) & ((1u << bits_in_second) - 1u));
+    /* No bits from the second word: 0 (a shift by 32 is undefined in C). */
+    u32 part2 = bits_in_second <= 0 ? 0u : (u32)((second_word >> (32 - bits_in_second)) & ((1u << bits_in_second) - 1u));
 
     state->bit_addr = bits_in_second;
     value = (u32)(((part1 >> (32 - state->current_code_bits)) | part2) & ((1u << state->current_code_bits) - 1u));

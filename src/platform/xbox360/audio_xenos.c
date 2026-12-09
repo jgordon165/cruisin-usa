@@ -8,6 +8,7 @@
 
 #include "../../portable/audio.h"
 #include "../../portable/dcs_board.h"
+#include "../../portable/trace.h"
 
 #include <pthread.h>
 #include <stdint.h>
@@ -58,11 +59,15 @@ static void fill_block(float* left, float* right) {
     }
 }
 
+/* What the audio thread is doing, for the hang watchdog (main.c). */
+const char* volatile x360_audio_thread_phase = "not started";
+
 static void* audio_thread(void* unused) {
     (void)unused;
     xsdk_thread_move(AUDIO_HARDWARE_THREAD);
     while (!g_audio.stopping) {
         float* frame = NULL;
+        x360_audio_thread_phase = "waiting for the next audio frame";
         const NTSTATUS status = xsdk_audio_next_frame(NEXT_FRAME_TIMEOUT_MS, &frame);
         if (status == STATUS_IO_TIMEOUT) {
             continue;
@@ -72,12 +77,16 @@ static void* audio_thread(void* unused) {
         }
         /* Six channels, a channel after another; all six each time, as slots are reused (xsdk/audio.h). */
         memset(frame, 0, sizeof(float) * XSDK_AUDIO_FRAME_FLOATS);
+        x360_audio_thread_phase = "waiting for the sound board lock";
         pthread_mutex_lock(&g_audio.lock);
+        x360_audio_thread_phase = "running the sound board (lock held)";
         fill_block(frame + XSDK_AUDIO_FRONT_LEFT * XSDK_AUDIO_FRAME_SAMPLES,
             frame + XSDK_AUDIO_FRONT_RIGHT * XSDK_AUDIO_FRAME_SAMPLES);
         pthread_mutex_unlock(&g_audio.lock);
+        x360_audio_thread_phase = "queueing an audio frame";
         xsdk_audio_queue_frame();
     }
+    x360_audio_thread_phase = "stopped";
     return NULL;
 }
 
@@ -132,11 +141,15 @@ void portable_audio_shutdown(void) {
 }
 
 void portable_audio_send_command(int sound_code) {
+    const char* const phase = crusn_game_thread_phase;
+    crusn_game_thread_phase = "waiting for the sound board lock (a sound command)";
     pthread_mutex_lock(&g_audio.lock);
+    crusn_game_thread_phase = "sending a sound command to the sound board";
     if (g_audio.board != NULL) {
         dcs_board_send_command(g_audio.board, (uint16_t)sound_code);
     }
     pthread_mutex_unlock(&g_audio.lock);
+    crusn_game_thread_phase = phase;
 }
 
 void x360_audio_set_gain(float gain) {

@@ -196,7 +196,7 @@ No coin door yet: the port hasn't translated the game's coin routines (`COIN1`, 
 `UNIMPL`, and a coin stopped the game), so the cabinet stays on free play. The mapping for a coin (Back), the test
 switch (Back + Y) and a service credit (Back + X) is kept in `pad_map.c`, built with `CRUSN_X360_COIN_DOOR`.
 
-The menu: resume, renderer (GPU at 720p, or the CPU's), sound and volume, picture smooth or sharp, shape (the
+The menu: resume, renderer (the GPU's or the CPU's, both at the board's size), sound and volume, picture smooth or sharp, shape (the
 arcade monitor's 4:3 or square pixels, as the desktop's window), widescreen
 (712x400, [details](widescreen.md); from the next start), steering smooth or
 direct, steering inverted, stick dead zone, boot screens, save and quit.
@@ -209,6 +209,14 @@ changes (its audits do every second of play), on opening the menu and on leaving
 own (`cmos_writer` in `main.c`): on the game's thread a USB stick's write stalled a frame at each save; the menu's settings in `save/xbox360.bin`. Each is
 written beside and then moved over the old one, kept as `.bak`, since Xbox
 Home can end a title without warning.
+
+**Hang reports.** xsdk can't read another thread's registers, and a fault on the game's thread stops the console with
+nothing logged, so the build leaves a trail: with `CRUSN_BREADCRUMBS` (this build only) each translated function's
+`TRACE_EVENT` stores its name in a ring of 64 (`src/portable/trace.h`), and the game's and the audio thread's loops
+note what they are doing. If the game's loop stops for 3 seconds outside the menu, a watchdog thread
+(`hang_watchdog`, `main.c`) logs `hang:` lines: both threads' phases, the count of functions entered, and the last 64
+of them, again every 10 seconds up to five times. The count still rising between reports is a loop in the game; not
+rising, a wait or a fault. Without a `hang:` line, a frozen log means the whole console stopped.
 
 SAVE AND QUIT goes back to the default dashboard. With a Dashlaunch default
 set to Aurora (XeUnshackle), that is Aurora. A `dashboard.txt` beside

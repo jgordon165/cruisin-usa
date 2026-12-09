@@ -58,7 +58,7 @@ add_executable(default ${CRUSN_CORE_SOURCES} ${FRONTEND_SOURCES})
 target_include_directories(default PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
   "${CRUSN_ROOT}/src" "${CRUSN_ROOT}/src/portable" "${CRUSN_ROOT}/src/game")
 target_compile_definitions(default PRIVATE CRUISN_PORTABLE=1 CRUSN_X360_VERSION="${CRUSN_X360_VERSION}"
-  CRUSN_SHADERS_HEADER="default_shaders.h")
+  CRUSN_SHADERS_HEADER="default_shaders.h" CRUSN_BREADCRUMBS=1)
 target_link_libraries(default PRIVATE x360_miniz x360_adsp2100)
 target_link_options(default PRIVATE -Wl,--gc-sections)
 # The translated game is checked on the desktop; here only what would break on this target is worth a warning.
