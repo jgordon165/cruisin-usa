@@ -587,7 +587,9 @@ c3x_reg_t c3x_add(c3x_reg_t a, c3x_reg_t b) {
             mantissa <<= diff;
             exp -= diff;
         } else {
-            diff = __builtin_clz(~(uint32_t)mantissa);
+            /* -1 (no bit clear): 32, as PowerPC's cntlzw gives; __builtin_clz(0) is undefined. */
+            const uint32_t inverted = ~(uint32_t)mantissa;
+            diff = inverted ? __builtin_clz(inverted) : 32;
             mantissa <<= diff;
             exp -= diff;
         }
@@ -646,7 +648,9 @@ c3x_reg_t c3x_sub(c3x_reg_t a, c3x_reg_t b) {
             mantissa <<= diff;
             exp -= diff;
         } else {
-            diff = __builtin_clz(~(uint32_t)mantissa);
+            /* -1 (no bit clear): 32, as PowerPC's cntlzw gives; __builtin_clz(0) is undefined. */
+            const uint32_t inverted = ~(uint32_t)mantissa;
+            diff = inverted ? __builtin_clz(inverted) : 32;
             mantissa <<= diff;
             exp -= diff;
         }

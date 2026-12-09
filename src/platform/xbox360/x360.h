@@ -34,6 +34,8 @@ void x360_input_set_paused(int paused);
 
 /* audio_xenos.c (with src/portable/audio.h's portable_audio_init/shutdown/send_command) */
 void x360_audio_set_gain(float gain);
+/* What the audio thread is doing (audio_xenos.c), for the hang watchdog (main.c). */
+extern const char* volatile x360_audio_thread_phase;
 /* Frames the kernel played silent because the board fell behind, since the audio opened. */
 uint32_t x360_audio_silent_frames(void);
 

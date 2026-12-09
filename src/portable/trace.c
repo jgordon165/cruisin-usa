@@ -3,6 +3,10 @@
 #include <inttypes.h>
 #include <stdlib.h>
 
+const char* volatile crusn_breadcrumbs[CRUSN_BREADCRUMB_COUNT];
+volatile uint32_t crusn_breadcrumb_next;
+const char* volatile crusn_game_thread_phase = "starting";
+
 void crusn_trace_init(crusn_trace* trace, FILE* stream) {
     trace->stream = stream;
     trace->event_counter = 0;
