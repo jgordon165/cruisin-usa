@@ -64,6 +64,12 @@ void x360_input_set_paused(int paused) {
     g_paused = paused;
     if (paused) {
         g_cabinet = (x360_cabinet){ UINT32_MAX, UINT32_MAX, UINT32_MAX, 0, 0, 0, 0, 0, 128.0f, 0 };
+    } else {
+        /* The menu read the pad itself: what is still held as it closes (its Back, B or Start) is no new press. */
+        x360_pad pad;
+        x360_input_read_pad(&pad);
+        x360_pad_hold(&g_pad_state, pad.buttons);
+        g_menu_request = 0;
     }
 }
 

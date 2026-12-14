@@ -190,7 +190,7 @@ again). ZIP only.
 | X Y B | view 1, 2, 3 |
 | A | radio |
 | Start | start |
-| Back + Start | menu |
+| Back (tap), or Back + Start | menu: settings, and QUIT TO DASHBOARD (A twice) |
 
 No coin door yet: the port hasn't translated the game's coin routines (`COIN1`, `SERV_COIN` in `src/game/coin.c` are
 `UNIMPL`, and a coin stopped the game), so the cabinet stays on free play. The mapping for a coin (Back), the test
@@ -218,7 +218,12 @@ note what they are doing. If the game's loop stops for 3 seconds outside the men
 of them, again every 10 seconds up to five times. The count still rising between reports is a loop in the game; not
 rising, a wait or a fault. Without a `hang:` line, a frozen log means the whole console stopped.
 
-SAVE AND QUIT goes back to the default dashboard. With a Dashlaunch default
+For the first 20 seconds the game shows "Back: menu, settings and quit to dashboard". Back alone opens the menu only
+without a coin door (`CRUSN_X360_COIN_DOOR`, where a Back tap is a coin); Back + Start always does. B, Back or Start
+close it, and what is still held as it closes reaches the game as no new press (`x360_pad_hold`). QUIT TO DASHBOARD
+asks for A a second time, then saves the settings and CMOS and ends the title.
+
+QUIT TO DASHBOARD goes back to the default dashboard. With a Dashlaunch default
 set to Aurora (XeUnshackle), that is Aurora. A `dashboard.txt` beside
 `default.xex` holding a `.xex` path (`usb:\Aurora\Aurora.xex`) starts that
 instead, but on BadUpdate an unsigned dashboard started from homebrew fails;

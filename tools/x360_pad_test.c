@@ -51,16 +51,23 @@ int main(void) {
     CHECK(down(c.switch1, SW_COINSRV));
     step(&s, &linear, 0, 0, 1);
 #else
-    /* No coin door (pad_map.h): Back, Back + Y and Back + X reach nothing on the cabinet, on press or release. */
+    /* No coin door (pad_map.h): Back, Back + Y and Back + X reach nothing on the cabinet, on press or release; Back
+       alone, let go, asks for the menu once, and a chord with Back doesn't. */
     for (int k = 0; k < 3; ++k) {
         const uint16_t chord = k == 0 ? X360_BACK : k == 1 ? (X360_BACK | X360_Y) : (X360_BACK | X360_X);
         c = step(&s, &linear, chord, 0, 1);
-        CHECK(c.switch1 == UINT32_MAX && c.switch3 == UINT32_MAX);
+        CHECK(c.switch1 == UINT32_MAX && c.switch3 == UINT32_MAX && !c.menu);
         for (int i = 0; i < 6; ++i) {
             c = step(&s, &linear, 0, 0, 1);
             CHECK(c.switch1 == UINT32_MAX && c.switch2 == UINT32_MAX && c.switch3 == UINT32_MAX);
+            CHECK(c.menu == (k == 0 && i == 0));
         }
     }
+    /* Back held as the menu closes (x360_pad_hold): its release is no tap. */
+    c = step(&s, &linear, X360_BACK, 0, 1);
+    x360_pad_hold(&s, X360_BACK);
+    c = step(&s, &linear, 0, 0, 1);
+    CHECK(!c.menu);
 #endif
     /* Back + Start: the menu, once, and nothing on the cabinet. */
     c = step(&s, &linear, X360_BACK | X360_START, 0, 1);
