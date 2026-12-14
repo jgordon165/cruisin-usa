@@ -55,6 +55,11 @@ static int stick_as_key(x360_pad_state* state, float axis) {
     return state->stick_direction;
 }
 
+void x360_pad_hold(x360_pad_state* state, uint16_t buttons) {
+    state->held = buttons;
+    state->back_chorded = 1;
+}
+
 x360_cabinet x360_pad_map(x360_pad_state* state, const x360_pad_settings* settings, const x360_pad* pad, int racing) {
     x360_cabinet out;
     const uint16_t buttons = pad->buttons;
@@ -89,7 +94,10 @@ x360_cabinet x360_pad_map(x360_pad_state* state, const x360_pad_settings* settin
     }
 
 #else
-    (void)released;
+    /* Back alone, let go without another button: the menu (with no coin door, Back is nothing else). */
+    if ((released & X360_BACK) && !state->back_chorded) {
+        out.menu = 1;
+    }
 #endif
     if (back) {
         /* Back is a modifier (the menu's, and the coin door's); nothing else reaches the game while it's held. */

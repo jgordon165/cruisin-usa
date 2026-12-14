@@ -3,13 +3,14 @@
  *
  *   the board's 57 Hz interrupt (INT0) driven by the clock, MAINLOOP when the game has a frame ready, the frame
  *   shown at the next vblank (video_xenos.c); the DCS sound board on its own core (audio_xenos.c); controller 1 as
- *   the cabinet's controls (input_xenos.c, pad_map.c); Back + Start for the menu.
+ *   the cabinet's controls (input_xenos.c, pad_map.c); Back (or Back + Start) for the menu, and from it QUIT TO
+ *   DASHBOARD.
  *
  * Files are beside default.xex, in game:\ (the folder it was started from, and the current directory):
  *   roms/crusnusa.zip   your 4.5 ROM set (the desktop's path)
  *   save/cmos.bin       the cabinet's CMOS: adjustments, audits, high scores
  *   save/xbox360.bin    the menu's settings
- *   dashboard.txt       optional: the .xex SAVE AND QUIT starts; without it, the default dashboard
+ *   dashboard.txt       optional: the .xex QUIT TO DASHBOARD starts; without it, the default dashboard
  *   default.log         the log (xsdk_log_write, stdout and stderr) */
 #include "x360.h"
 #include "gpu_quads.h"
@@ -48,6 +49,8 @@ enum {
     MAIN_HARDWARE_THREAD = 0,
     LOG_INTERVAL_US = 2000000,
     /* The audits change every second of play; a save cut short loses no more than this of them. */
+    /* How long the "Back: menu" hint shows once the game runs. */
+    HINT_US = 20000000,
     CMOS_SAVE_INTERVAL_US = 30000000,
     /* The CMOS writer's (cmos_writer): off the game's (MAIN_HARDWARE_THREAD) and the sound board's (audio_xenos.c). */
     SAVE_HARDWARE_THREAD = 2,
@@ -81,6 +84,7 @@ static struct {
     int audio;
     int quit;
     char status[160];
+    uint64_t hint_until_us; /* the "Back: menu" hint shown over the game until then (run) */
     u32* cmos_saved;      /* what save/cmos.bin holds */
     uint64_t cmos_checked_us;
 } g;
@@ -410,6 +414,8 @@ void crusn_yield_display_interrupt(void) {
     draw_game_screen();
     if (!x360_input_connected()) {
         x360_video_text(40, 660, 1, GOLD, "Connect controller 1 to continue.");
+    } else if (now_us() < g.hint_until_us) {
+        x360_video_text(40, 660, 1, GOLD, "Back: menu, settings and quit to dashboard");
     }
     x360_video_end(BLACK);
     g_perf.presents++;
@@ -426,7 +432,7 @@ int crusn_measure_attract_end(void) {
     return 0;
 }
 
-/* --- The menu (Back + Start) -------------------------------------------------------------------------------- */
+/* --- The menu (Back, or Back + Start) ----------------------------------------------------------------------- */
 
 enum { ITEM_RESUME, ITEM_RENDERER, ITEM_SOUND, ITEM_VOLUME, ITEM_PICTURE, ITEM_ASPECT, ITEM_WIDESCREEN,
        ITEM_STEERING, ITEM_INVERT, ITEM_DEADZONE, ITEM_BOOT, ITEM_QUIT, ITEM_COUNT };
@@ -463,15 +469,14 @@ static void menu_change(int item, int direction) {
     apply_settings();
 }
 
-static void draw_menu(int selection) {
+static void draw_menu(int selection, int confirm_quit) {
     char lines[ITEM_COUNT][64];
     const int left = 330;
     snprintf(lines[ITEM_RESUME], 64, "RESUME");
-    snprintf(lines[ITEM_RENDERER], 64, "RENDERER: %s", crusn_display_list_active() ? "GPU (720P)" : "CPU (512X400)");
+    snprintf(lines[ITEM_RENDERER], 64, "RENDERER: %s", crusn_display_list_active() ? "GPU" : "CPU");
     snprintf(lines[ITEM_SOUND], 64, "SOUND: %s", g_settings.muted ? "OFF" : "ON");
     snprintf(lines[ITEM_VOLUME], 64, "VOLUME: %d%%", g_settings.volume);
-    snprintf(lines[ITEM_PICTURE], 64, "PICTURE: %s%s", g_settings.sharp ? "SHARP" : "SMOOTH",
-        crusn_display_list_active() ? " (CPU RENDERER)" : "");
+    snprintf(lines[ITEM_PICTURE], 64, "PICTURE: %s", g_settings.sharp ? "SHARP" : "SMOOTH");
     snprintf(lines[ITEM_ASPECT], 64, "SHAPE: %s", g_settings.aspect ? "SQUARE PIXELS" : "ARCADE 4:3");
     snprintf(lines[ITEM_WIDESCREEN], 64, "WIDESCREEN: %s%s", g_settings.widescreen ? "ON" : "OFF",
         g_settings.widescreen != g.widescreen ? " (NEXT START)" : "");
@@ -479,7 +484,7 @@ static void draw_menu(int selection) {
     snprintf(lines[ITEM_INVERT], 64, "STEERING INVERTED: %s", g_settings.steer_invert ? "YES" : "NO");
     snprintf(lines[ITEM_DEADZONE], 64, "STICK DEAD ZONE: %d%%", g_settings.deadzone);
     snprintf(lines[ITEM_BOOT], 64, "BOOT SCREENS: %s (NEXT START)", g_settings.skip_boot ? "SKIP" : "SHOW");
-    snprintf(lines[ITEM_QUIT], 64, "SAVE AND QUIT");
+    snprintf(lines[ITEM_QUIT], 64, "%s", confirm_quit ? "QUIT: PRESS A AGAIN (SAVES FIRST)" : "QUIT TO DASHBOARD");
 
     x360_video_text(left, 70, 3, GOLD, "CRUIS'N USA");
     x360_video_text(left, 112, 1, GREY, "Xbox 360 " CRUSN_X360_VERSION);
@@ -489,13 +494,13 @@ static void draw_menu(int selection) {
         x360_video_text(left, 146 + i * 30, 2, i == selection ? GOLD : WHITE, line);
     }
     x360_video_text(left, 626, 1, WHITE, g.status);
-    x360_video_text(left, 656, 1, GREY, "D-pad: choose   left/right or A: change   B or Start: back to the game");
+    x360_video_text(left, 656, 1, GREY, "D-pad: choose   left/right or A: change   B, Back or Start: back to the game");
 }
 
 /* Runs the menu until it is closed; the game and its interrupt clock wait. */
 static void run_menu(void) {
-    int selection = ITEM_RESUME;
-    uint16_t held = X360_BACK | X360_START; /* the chord that opened it, until released */
+    int selection = ITEM_RESUME, confirm_quit = 0;
+    uint16_t held = X360_BACK | X360_START; /* what opened it (Back, or Back + Start), until released */
     uint64_t repeat_at = 0;
     x360_input_set_paused(1);
     for (;;) {
@@ -512,6 +517,7 @@ static void run_menu(void) {
             repeat_at = now + MENU_REPEAT_DELAY_US;
         }
         held = pad.buttons;
+        if (pressed & ~X360_A) confirm_quit = 0; /* a quit asks for A twice in a row */
         if (pressed & X360_DPAD_UP) selection = (selection + ITEM_COUNT - 1) % ITEM_COUNT;
         if (pressed & X360_DPAD_DOWN) selection = (selection + 1) % ITEM_COUNT;
         if (pressed & X360_DPAD_LEFT) menu_change(selection, -1);
@@ -519,15 +525,19 @@ static void run_menu(void) {
         if (pressed & X360_A) {
             if (selection == ITEM_RESUME) break;
             if (selection == ITEM_QUIT) {
-                g.quit = 1;
-                break;
+                if (confirm_quit) {
+                    g.quit = 1;
+                    break;
+                }
+                confirm_quit = 1;
+            } else {
+                menu_change(selection, 1);
             }
-            menu_change(selection, 1);
         }
-        if (pressed & (X360_B | X360_START)) break;
+        if (pressed & (X360_B | X360_BACK | X360_START)) break;
 
         if (x360_video_begin()) {
-            draw_menu(selection);
+            draw_menu(selection, confirm_quit);
             x360_video_end(MENU_BACKGROUND);
         } else {
             sleep_ms(16);
@@ -708,6 +718,7 @@ static void run(void) {
     uint64_t previous = now_us();
     uint64_t accumulator = 0; /* microseconds x TIKS_PER_SECOND: an INT0 per million */
     g_perf.since_us = previous;
+    g.hint_until_us = previous + HINT_US;
     pthread_t watchdog;
     const int watching = pthread_create(&watchdog, NULL, hang_watchdog, NULL) == 0;
     while (!g.quit) {

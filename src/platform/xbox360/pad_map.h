@@ -8,7 +8,7 @@
  *   RB / LB, D-pad up / down  shift up / down (the four gears, as the desktop's 1-4 keys)
  *   X Y B               view 1, 2, 3       A  radio
  *   Start               start
- *   Back + Start        the frontend's menu (the Guide button is XAM's)
+ *   Back, Back + Start  the frontend's menu (Back alone only without a coin door; the Guide button is XAM's)
  *
  * The coin door (Back: coin, Back + Y: test switch, Back + X: service credit) is built only with
  * CRUSN_X360_COIN_DOOR: the port hasn't translated what they reach yet (COIN1, SERV_COIN in src/game/coin.c are
@@ -51,12 +51,12 @@ typedef struct x360_cabinet {
     int detent;              /* -1, 0, 1: a new push this frame (src/portable/input.h, port_take_steering_detent) */
     int analog_active;       /* racing with the stick off centre: analog_target is the wheel */
     float analog_target;     /* 0..255, 128 the centre */
-    int menu;                /* Back + Start pressed this frame */
+    int menu;                /* the menu asked for this frame: Back + Start, or Back alone let go (no coin door) */
 } x360_cabinet;
 
 typedef struct x360_pad_state {
     uint16_t held;
-    int back_chorded;   /* Back went with another button: its release inserts no coin */
+    int back_chorded;   /* Back went with another button (or was held over the menu): its release is no tap */
     int coin_frames;    /* the coin switch held a few frames after Back's release */
     int gear;           /* 0..3: the gear the shoulder buttons step through */
     int shift_frames;   /* the gear's switch held a few frames after a shift */
@@ -65,6 +65,8 @@ typedef struct x360_pad_state {
 } x360_pad_state;
 
 void x360_pad_init(x360_pad_state* state);
+/* Buttons held as a pause (the menu) ends: none of them a new press, and Back's release not a tap. */
+void x360_pad_hold(x360_pad_state* state, uint16_t buttons);
 /* One sample per game input poll. racing: the game is in its race mode ((_MODE & MMODE) == MGAME). */
 x360_cabinet x360_pad_map(x360_pad_state* state, const x360_pad_settings* settings, const x360_pad* pad, int racing);
 /* The stick's axis to -1..1 past the dead zone, through the smooth curve when asked. */
